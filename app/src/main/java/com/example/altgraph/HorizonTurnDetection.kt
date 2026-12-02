@@ -99,10 +99,17 @@ internal fun selectFastRoad(point: GeoPoint, heading: Double, roads: List<RoadSe
 
 internal sealed interface HorizonWorkResult<out T> {
     data class Success<T>(val value: T) : HorizonWorkResult<T>
-    data class Failure(val error: Exception) : HorizonWorkResult<Nothing>
+    data class Failure(
+        val error: Exception,
+        val stopReason: RoadHorizonPredictor.StopReason = RoadHorizonPredictor.StopReason.NO_MATCH
+    ) : HorizonWorkResult<Nothing>
 }
 
-internal class LatestHorizonWorker<I, O>(private val executor: Executor, private val compute: (I) -> O) {
+internal class LatestHorizonWorker<I, O>(
+    private val executor: Executor,
+    private val onSuperseded: (I) -> Unit = {},
+    private val compute: (I) -> O
+) {
     private var generation = 0L
     private var pending: Pair<Long, I>? = null
     private var completed: Pair<Long, HorizonWorkResult<O>>? = null
@@ -110,6 +117,7 @@ internal class LatestHorizonWorker<I, O>(private val executor: Executor, private
 
     @Synchronized fun request(input: I): Long {
         val id = ++generation
+        pending?.let { onSuperseded(it.second) }
         pending = id to input
         completed = null
         if (!running) {
@@ -121,6 +129,7 @@ internal class LatestHorizonWorker<I, O>(private val executor: Executor, private
 
     @Synchronized fun invalidate() {
         generation++
+        pending?.let { onSuperseded(it.second) }
         pending = null
         completed = null
     }

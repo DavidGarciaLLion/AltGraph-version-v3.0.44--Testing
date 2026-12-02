@@ -7,6 +7,19 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class HorizonRoadMarkersTest {
+    @Test fun veryShortProfileKeepsItsPositionWithoutAllocatingTheUnknownWindow() {
+        val originalStart = -20000.4
+        val window = compactHorizonWindow(originalStart, 4)
+        assertTrue(window.sampleCount <= 6)
+        assertEquals(-0.4, window.startIndex, 0.0001)
+        val step = 0.01
+        val originalOffset = 0.006
+        val newOffset = originalOffset - window.trim * step
+        val originalPosition = (1.0 - originalStart) * step - originalOffset
+        val compactPosition = (1.0 - window.startIndex) * step - newOffset
+        assertEquals(originalPosition, compactPosition, 0.000001)
+    }
+
     @Test fun newIconsReplaceLegacyGuessOnlyOn3d() {
         assertFalse(showLegacyHorizonGuess(true, true, true))
         assertTrue(showLegacyHorizonGuess(true, true, false))

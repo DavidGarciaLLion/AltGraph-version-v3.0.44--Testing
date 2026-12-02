@@ -1630,7 +1630,9 @@ class Altimetria3DView @JvmOverloads constructor(
         // La ventana real mide lookaheadMeters; los bloques extra de margen quedan fuera de pantalla a la derecha.
         // Así la baliza (riderProgress=1) y el último bloque coinciden con el borde derecho.
         val windowSamples = if (profileMode) {
-            (lookaheadMeters / subBlockSizeMeters).toFloat().coerceIn(1f, (totalMicroSamples - 1).toFloat())
+            val requestedSamples = (lookaheadMeters / subBlockSizeMeters).toFloat().coerceAtLeast(1f)
+            if (horizonProfileRange != null && requestedSamples > totalMicroSamples - 1) requestedSamples
+            else requestedSamples.coerceAtMost((totalMicroSamples - 1).toFloat())
         } else {
             (totalMicroSamples - 1).coerceAtLeast(1).toFloat()
         }
@@ -2237,7 +2239,7 @@ class Altimetria3DView @JvmOverloads constructor(
             }
             if (markers.endWindowMeters != null) {
                 val (x, y) = pointAt(markers.endWindowMeters)
-                drawHorizonMarker(canvas, x, y, w, h, true, markers.endRiderMeters)
+                drawHorizonMarker(canvas, x, y, w, h, true, markers.endRiderMeters, markers.endIsUncertain)
             }
         }
 
@@ -3431,7 +3433,7 @@ class Altimetria3DView @JvmOverloads constructor(
         canvas.drawLine(x, y, right, y, paint)
     }
 
-    private fun drawHorizonMarker(canvas: Canvas, x: Float, y: Float, w: Float, h: Float, end: Boolean, distance: Double?) {
+    private fun drawHorizonMarker(canvas: Canvas, x: Float, y: Float, w: Float, h: Float, end: Boolean, distance: Double?, uncertain: Boolean = false) {
         if (x !in 0f..w || y !in 0f..h || w < 40f || h < 40f) return
         val radius = (h * 0.06f).coerceIn(11f, 18f).coerceAtMost(minOf(w, h) / 4f)
         val cx = x.coerceIn(radius + 2f, w - radius - 2f)
@@ -3456,7 +3458,8 @@ class Altimetria3DView @JvmOverloads constructor(
             else if (canShowLabel && belowCy in minLabelCy..maxCy) belowCy
             else if (canShowLabel) minLabelCy
             else if (y >= radius * 2f + 6f) aboveCy else belowCy).coerceIn(radius + 2f, maxCy)
-        val ink = if (end) lightComp(Color.parseColor("#E53935")) else if (lightBgActive) Color.BLACK else Color.WHITE
+        val ink = if (uncertain) lightComp(Color.parseColor("#9CA3AF"))
+            else if (end) lightComp(Color.parseColor("#E53935")) else if (lightBgActive) Color.BLACK else Color.WHITE
         val background = if (lightBgActive) Color.WHITE else Color.BLACK
         val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = ink
@@ -3468,7 +3471,15 @@ class Altimetria3DView @JvmOverloads constructor(
         canvas.drawLine(x, y, cx, if (y >= cy) cy + radius else cy - radius, stroke)
         canvas.drawCircle(cx, cy, radius, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = background })
         canvas.drawCircle(cx, cy, radius, stroke)
-        if (end) {
+        if (uncertain) {
+            val question = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = ink
+                typeface = Typeface.DEFAULT_BOLD
+                textSize = radius * 1.5f
+                textAlign = Paint.Align.CENTER
+            }
+            canvas.drawText("?", cx, cy - (question.ascent() + question.descent()) / 2f, question)
+        } else if (end) {
             val triangle = Path().apply {
                 moveTo(cx, cy - radius * 0.63f)
                 lineTo(cx - radius * 0.55f, cy + radius * 0.47f)
@@ -3846,7 +3857,7 @@ class Altimetria3DView @JvmOverloads constructor(
             }
             if (markers.endWindowMeters != null) {
                 val (x, y) = pointAt(markers.endWindowMeters)
-                drawHorizonMarker(canvas, x, y, w, h, true, markers.endRiderMeters)
+                drawHorizonMarker(canvas, x, y, w, h, true, markers.endRiderMeters, markers.endIsUncertain)
             }
         }
 

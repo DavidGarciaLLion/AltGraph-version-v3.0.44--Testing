@@ -126,4 +126,15 @@ class HorizonTurnDetectionTest {
         queue.removeFirst().run()
         assertEquals(HorizonWorkResult.Success(3), worker.take(recovered))
     }
+
+    @Test fun workerReportsPendingRequestsThatNeverRun() {
+        val queue = ArrayDeque<Runnable>()
+        val superseded = mutableListOf<Int>()
+        val worker = LatestHorizonWorker<Int, Int>(Executor { queue.add(it) }, { superseded.add(it) }) { it }
+        worker.request(1)
+        worker.request(2)
+        worker.invalidate()
+        queue.removeFirst().run()
+        assertEquals(listOf(1, 2), superseded)
+    }
 }

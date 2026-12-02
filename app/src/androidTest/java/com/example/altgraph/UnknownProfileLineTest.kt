@@ -13,17 +13,21 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class UnknownProfileLineTest {
-    private fun render(range: HorizonProfileRange, style: AltimetriaStyle): Bitmap {
+    private fun render(
+        range: HorizonProfileRange, style: AltimetriaStyle, markers: HorizonRoadMarkers? = null,
+        step: Double = 50.0, samples: Int = 20, gridOffset: Double = 0.0
+    ): Bitmap {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         lateinit var bitmap: Bitmap
         instrumentation.runOnMainSync {
             val view = Altimetria3DView(instrumentation.targetContext).apply {
                 horizonProfileRange = range
+                horizonRoadMarkers = markers
                 flatProfile = true
                 showGearBadge = false
                 gearWallEnabled = false
                 update3DData(
-                    blocks = List(20) { 1f },
+                    blocks = List(samples) { 1f },
                     elevation = 100.0,
                     maxElev = 200.0,
                     grade = 0.0,
@@ -36,16 +40,17 @@ class UnknownProfileLineTest {
                     showPois = false,
                     showZoomControls = false,
                     riderProgress = -1f,
-                    subBlocks = List(20) { 1f },
-                    subBlockSizeMeters = 50.0,
+                    subBlocks = List(samples) { 1f },
+                    subBlockSizeMeters = step,
                     majorBlockSizeMeters = 100.0,
-                    profileElevations = List(21) { 100f + it * 0.5f },
+                    profileElevations = List(samples + 1) { 100f + it * 0.5f },
                     showBlockPercentages = false,
                     altimetriaStyle = style,
                     showHeaderStats = false,
                     showRouteName = false,
                     showGradeStats = false,
-                    panButtonsPosition = "none"
+                    panButtonsPosition = "none",
+                    gridOffsetMeters = gridOffset
                 )
             }
             view.measure(View.MeasureSpec.makeMeasureSpec(480, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(400, View.MeasureSpec.EXACTLY))
@@ -78,6 +83,33 @@ class UnknownProfileLineTest {
             val full = maximumGreyPixelsOnRow(render(HorizonProfileRange(0.0, 1000.0), style))
             assertTrue("$style should continue the partial profile with grey dashes: $partial", partial > 20)
             assertEquals("$style should not show a dashed continuation for a complete profile", 0, full)
+        }
+    }
+
+    @Test fun uncertainEndUsesNeutralMarkerRatherThanRedWarning() {
+        fun redPixels(bitmap: Bitmap): Int =
+            (0 until bitmap.height).sumOf { y ->
+                (0 until bitmap.width).count { x ->
+                    val c = bitmap.getPixel(x, y)
+                    Color.red(c) > 180 && Color.red(c) > Color.green(c) * 1.5 && Color.red(c) > Color.blue(c) * 1.5
+                }
+            }
+        for (style in listOf(AltimetriaStyle.CLASSIC, AltimetriaStyle.GLOBAL_ISOMETRIC)) {
+            val range = HorizonProfileRange(0.0, 400.0)
+            val uncertain = render(range, style, HorizonRoadMarkers(null, 400.0, null, endIsUncertain = true))
+            val roadEnd = render(range, style, HorizonRoadMarkers(null, 400.0, null))
+            assertTrue("$style should show red for confirmed road end", redPixels(roadEnd) > redPixels(uncertain) + 10)
+        }
+    }
+
+    @Test fun shortFineSampleProfileStillShowsUnknownContinuation() {
+        for (style in listOf(AltimetriaStyle.CLASSIC, AltimetriaStyle.GLOBAL_ISOMETRIC)) {
+            val bitmap = render(HorizonProfileRange(200.0, 210.0), style,
+                HorizonRoadMarkers(null, 210.0, null, endIsUncertain = true), 10.0, 3, -200.0)
+            val maxGrey = (40 until 360).maxOf { y ->
+                (150 until 470).count { x -> bitmap.getPixel(x, y) == Color.rgb(156, 163, 175) }
+            }
+            assertTrue("$style should continue a short, finely sampled profile: $maxGrey", maxGrey > 20)
         }
     }
 }

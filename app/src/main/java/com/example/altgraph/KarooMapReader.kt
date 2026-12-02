@@ -56,7 +56,11 @@ class RoadSegment(
 /**
  * Lector de mapas vectoriales Mapsforge (.map) del Karoo ubicados en /sdcard/offline/maps.
  */
-class KarooMapReader(private val mapFiles: List<File>, private val zoomLevel: Int = 14) {
+internal fun interface HorizonRoadSource {
+    fun roadsNear(center: GeoPoint, radiusMeters: Double): List<RoadSegment>
+}
+
+class KarooMapReader(private val mapFiles: List<File>, private val zoomLevel: Int = 14) : HorizonRoadSource {
 
     private val openMaps: List<Pair<String, MapFile>> = mapFiles.mapNotNull { f ->
         runCatching { f.name to MapFile(f) }.getOrNull()
@@ -92,6 +96,9 @@ class KarooMapReader(private val mapFiles: List<File>, private val zoomLevel: In
         }
         return roads
     }
+
+    override fun roadsNear(center: GeoPoint, radiusMeters: Double): List<RoadSegment> =
+        getRoadsNear(center, radiusMeters)
 
     private fun loadTileRoads(x: Int, y: Int): List<RoadSegment> {
         val key = x.toLong() * n + y

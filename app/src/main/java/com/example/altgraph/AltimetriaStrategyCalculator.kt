@@ -501,7 +501,10 @@ class AltimetriaStrategyCalculator {
             totalDistanceMeters = (count - 1) * step,
             guessFromMeters = r.guessFromMeters,
             possibleEndMeters = r.possibleEndMeters,
-            guessIsDeadReckoning = r.guessIsDeadReckoning
+            guessIsDeadReckoning = r.guessIsDeadReckoning,
+            stopReason = r.stopReason,
+            ringEntered = r.ringEntered,
+            sampleStepMeters = r.sampleStepMeters
         )
     }
     private var heldHorizon: RoadHorizonPredictor.HorizonResult? = null
@@ -2410,16 +2413,18 @@ class AltimetriaStrategyCalculator {
             if (horizonEnabled && currentLatitude != 0.0 && currentLongitude != 0.0 && effectiveCtx != null) {
                 val pagedBeacon = prefs?.beaconMode3d == AppPreferences.BEACON_MODE_PAGED
                 val predictor = RoadHorizonPredictor.getInstance(effectiveCtx)
-                val stepM = horizonSubBlockM.coerceAtMost(horizonPredM / 2.0)
-                val count = Math.round(lookaheadDist / stepM).toInt() + 1
-                val nb = Math.round(lookaheadDist * BEACON_ANCHOR_FRACTION / stepM).toInt()
+                val requestedStepM = horizonSubBlockM.coerceAtMost(horizonPredM / 2.0)
+                val fastEnabled = prefs?.fasterTurnDetection == true
+                val previousHeld = if (pagedBeacon) heldHorizon else heldAnchor
+                var stepM = if (fastEnabled) previousHeld?.sampleStepMeters ?: requestedStepM else requestedStepM
+                var count = Math.round(lookaheadDist / stepM).toInt() + 1
+                var nb = Math.round(lookaheadDist * BEACON_ANCHOR_FRACTION / stepM).toInt()
                 // El trazado retenido se calcula siempre a la distancia predictiva; la ventana visible se recorta de él
-                val nbHeld = Math.round(horizonPredM * BEACON_ANCHOR_FRACTION / stepM).toInt()
+                val nbHeld = Math.round(horizonPredM * BEACON_ANCHOR_FRACTION / requestedStepM).toInt()
                 val headingNow = if (travelHeadingValid) travelHeading else currentHeading
                 val nowReq = System.currentTimeMillis()
 
                 // Si cambia una opción que modifica el trazado (cruces, suavizado...) se descarta el retenido y se recalcula limpio
-                val fastEnabled = prefs?.fasterTurnDetection == true
                 val sig = "${prefs?.horizonJunctionMode}_${prefs?.horizonPreferCycleway}_${prefs?.horizonSmoothing}_${prefs?.horizonMaxGradePct}_${prefs?.horizonHeadingMode}_$pagedBeacon" +
                     if (fastEnabled) "_fast" else ""
                 if (sig != horizonSig) {
@@ -2436,10 +2441,13 @@ class AltimetriaStrategyCalculator {
                     fastPredictedAt = null
                     fastUpdateFailed = false
                     fastResultUnreliable = false
+                    stepM = requestedStepM
+                    count = Math.round(lookaheadDist / stepM).toInt() + 1
+                    nb = Math.round(lookaheadDist * BEACON_ANCHOR_FRACTION / stepM).toInt()
                 }
 
                 val held = if (pagedBeacon) heldHorizon else heldAnchor
-                val sameScale = held != null && heldAnchorLookahead == horizonPredM && heldAnchorStep == stepM
+                val sameScale = held != null && heldAnchorLookahead == horizonPredM && heldAnchorStep == requestedStepM
                 var s = -1.0
                 if (held != null && sameScale) {
                     if (fastEnabled && fastProgressS >= 0.0) s = fastProgressS
@@ -2507,13 +2515,13 @@ class AltimetriaStrategyCalculator {
                         val requestedDistance = if (pagedBeacon) horizonPredM else horizonPredM * 2.0
                         val requestedBehind = if (pagedBeacon) 0 else nbHeld
                         val changedScale = request != null &&
-                            (request.dist != requestedDistance || request.step != stepM || request.behindCount != requestedBehind)
+                            (request.dist != requestedDistance || request.step != requestedStepM || request.behindCount != requestedBehind)
                         val shouldRequest = fastNeedsRefresh && (!horizonPending || moved || changedDirection || changedScale)
                         val retryDelay = if (fastUpdateFailed) 6000L else 2000L
                         if (shouldRequest && (newOffPath && !fastUpdateFailed || nowReq - horizonLastReqMs > retryDelay)) {
                             val next = RoadHorizonPredictor.FastRequest(
                                 currentLatitude, currentLongitude,
-                                recentHeading, requestedDistance, stepM, currentSpeed, requestedBehind
+                                recentHeading, requestedDistance, requestedStepM, currentSpeed, requestedBehind
                             )
                             fastRequest = next
                             fastPredictedAt = GeoPoint(currentLatitude, currentLongitude)
@@ -2528,11 +2536,12 @@ class AltimetriaStrategyCalculator {
                                     val r = result.value
                                     val position = r?.let {
                                         matchingHorizonPosition(GeoPoint(currentLatitude, currentLongitude),
-                                            it.coordinates, recentHeading, fastRequest?.behindCount?.toDouble() ?: 0.0, stepM)
+                                            it.coordinates, recentHeading, fastRequest?.behindCount?.toDouble() ?: 0.0,
+                                            it.sampleStepMeters ?: requestedStepM)
                                     }
                                     if (r != null && position != null) {
                                         if (pagedBeacon) heldHorizon = r else heldAnchor = r
-                                        heldAnchorLookahead = horizonPredM; heldAnchorStep = stepM
+                                        heldAnchorLookahead = horizonPredM; heldAnchorStep = requestedStepM
                                         horizonPending = false; horizonOffTicks = 0; horizonPrevS = -1.0; horizonBackM = 0.0
                                         fastRequest = null; fastNeedsRefresh = false; fastOffPath = false; fastUpdateFailed = false
                                         fastResultUnreliable = false
@@ -2586,7 +2595,12 @@ class AltimetriaStrategyCalculator {
 
                 // Siempre se trabaja con el último trazado válido: un cálculo en curso nunca deja la pantalla sin perfil
                 val cur = if (pagedBeacon) heldHorizon else heldAnchor
-                if (cur != null && cur.elevations.size >= 3 && heldAnchorLookahead == horizonPredM && heldAnchorStep == stepM) {
+                if (fastEnabled && cur != null) {
+                    stepM = cur.sampleStepMeters ?: requestedStepM
+                    count = Math.round(lookaheadDist / stepM).toInt() + 1
+                    nb = Math.round(lookaheadDist * BEACON_ANCHOR_FRACTION / stepM).toInt()
+                }
+                if (cur != null && cur.elevations.size >= (if (fastEnabled) 2 else 3) && heldAnchorLookahead == horizonPredM && heldAnchorStep == requestedStepM) {
                     val size = cur.elevations.size
                     val matched = if (fastEnabled) matchingHorizonPosition(
                         GeoPoint(currentLatitude, currentLongitude), cur.coordinates,
@@ -2600,6 +2614,10 @@ class AltimetriaStrategyCalculator {
                         GeoPoint(currentLatitude, currentLongitude).distanceTo(GeoPoint(endpoint.first, endpoint.second))
                     } else null
                     val distanceReliable = horizonDistanceReliable(positionReliable, fastResultUnreliable, fixAge, endpointDistance)
+                    val uncertainEnd = fastEnabled && cur.stopReason in setOf(
+                        RoadHorizonPredictor.StopReason.JUNCTION, RoadHorizonPredictor.StopReason.MAP_GAP
+                    )
+                    val markerEnd = if (uncertainEnd) (size - 1) * stepM else cur.possibleEndMeters
                     if (isFor3D && matched != null) s = matched
                     if (s < 0.0) {
                         val frac = projectOnHorizon(cur, currentLatitude, currentLongitude)
@@ -2612,11 +2630,16 @@ class AltimetriaStrategyCalculator {
                     busS = s
                     if (pagedBeacon) {
                         // Baliza móvil: perfil estático que se conserva hasta llegar al final; longitud siempre igual a la pedida
-                        val padded = padHorizon(cur, count, stepM)
+                        val padded = if (cur.sampleStepMeters != null) {
+                            padHorizon(cur, maxOf(3, cur.elevations.size), stepM)
+                                .copy(totalDistanceMeters = (count - 1) * stepM)
+                        } else padHorizon(cur, count, stepM)
                         horizonResult = padded
-                        horizonProgress = (s / (padded.elevations.size - 1)).toFloat().coerceIn(0f, 1f)
+                        if (cur.sampleStepMeters != null) horizonStep = stepM
+                        val progressSamples = if (cur.sampleStepMeters != null) count - 1 else padded.elevations.size - 1
+                        horizonProgress = (s / progressSamples).toFloat().coerceIn(0f, 1f)
                         roadMarkers = horizonRoadMarkers(prefs?.horizonRoadMarkers == true, if (cur.guessIsDeadReckoning) -1.0 else cur.guessFromMeters,
-                            cur.possibleEndMeters, 0.0, s * stepM, padded.totalDistanceMeters, distanceReliable)
+                            markerEnd, 0.0, s * stepM, padded.totalDistanceMeters, distanceReliable, uncertainEnd)
                         if (isFor3D) {
                             profileRange = if (positionReliable) horizonProfileRange(0.0, (size - 1) * stepM, 0.0, padded.totalDistanceMeters)
                                 else HorizonProfileRange(0.0, 0.0)
@@ -2636,8 +2659,11 @@ class AltimetriaStrategyCalculator {
                         val wsRide = rideDistanceM - (s - startF) * stepM
                         val gq = Math.round(getMajorBlockSize(lookaheadDist) / stepM).toInt().coerceAtLeast(1) * stepM
                         val gridStartD = Math.floor(wsRide / gq) * gq
-                        val startFn = s + (gridStartD - rideDistanceM) / stepM
-                        val n = count + Math.ceil(gq / stepM).toInt() + 2
+                        val initialStartFn = s + (gridStartD - rideDistanceM) / stepM
+                        val compact = if (cur.sampleStepMeters != null) compactHorizonWindow(initialStartFn, size) else null
+                        val trim = compact?.trim ?: 0
+                        val startFn = compact?.startIndex ?: initialStartFn
+                        val n = compact?.sampleCount ?: (count + Math.ceil(gq / stepM).toInt() + 2)
                         fun at(i: Int) = i.coerceIn(0, size - 1)
                         fun lerpE(f: Double): Float {
                             val i = Math.floor(f).toInt(); val t = (f - i).toFloat()
@@ -2655,7 +2681,7 @@ class AltimetriaStrategyCalculator {
                             val a = cur.coordinates[at(i)]; val b = cur.coordinates[at(i + 1)]
                             Pair(a.first + (b.first - a.first) * t, a.second + (b.second - a.second) * t)
                         }
-                        horizonGridOffset = wsRide - gridStartD
+                        horizonGridOffset = wsRide - gridStartD - trim * stepM
                         // El eje cuenta la distancia acumulada de la salida: la flecha marca los km recorridos y el resto sigue la escala
                         horizonWindowStart = wsRide
                         horizonStep = stepM
@@ -2666,7 +2692,7 @@ class AltimetriaStrategyCalculator {
                         )
                         horizonProgress = ((s - startF) / (count - 1)).toFloat().coerceIn(0f, 1f)
                         roadMarkers = horizonRoadMarkers(prefs?.horizonRoadMarkers == true, if (cur.guessIsDeadReckoning) -1.0 else cur.guessFromMeters,
-                            cur.possibleEndMeters, startF * stepM, s * stepM, (count - 1) * stepM, distanceReliable)
+                            markerEnd, startF * stepM, s * stepM, (count - 1) * stepM, distanceReliable, uncertainEnd)
                         if (isFor3D) {
                             profileRange = if (positionReliable) horizonProfileRange(0.0, (size - 1) * stepM, startF * stepM, (count - 1) * stepM)
                                 else HorizonProfileRange(0.0, 0.0)

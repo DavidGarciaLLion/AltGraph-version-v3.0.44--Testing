@@ -4,13 +4,30 @@ data class HorizonRoadMarkers(
     val guessWindowMeters: Double?,
     val endWindowMeters: Double?,
     val endRiderMeters: Double?,
-    val guessRiderMeters: Double? = null
-)
+    val guessRiderMeters: Double? = null,
+    val endIsUncertain: Boolean
+) {
+    constructor(
+        guessWindowMeters: Double?,
+        endWindowMeters: Double?,
+        endRiderMeters: Double?,
+        guessRiderMeters: Double? = null
+    ) : this(guessWindowMeters, endWindowMeters, endRiderMeters, guessRiderMeters, false)
+}
 
 data class HorizonProfileRange(val start: Double, val end: Double) {
     fun contains(distance: Double): Boolean = distance in start..end
     fun containsSegment(startDistance: Double, endDistance: Double): Boolean =
         startDistance >= start && endDistance <= end
+}
+
+internal data class CompactHorizonWindow(val trim: Int, val startIndex: Double, val sampleCount: Int)
+
+internal fun compactHorizonWindow(startIndex: Double, availableSamples: Int): CompactHorizonWindow {
+    val trim = kotlin.math.floor(-startIndex).toInt().coerceAtLeast(0)
+    val adjustedStart = startIndex + trim
+    val count = kotlin.math.ceil(availableSamples - adjustedStart).toInt().coerceAtLeast(3) + 1
+    return CompactHorizonWindow(trim, adjustedStart, count)
 }
 
 internal fun horizonProfileRange(availableStart: Double, availableEnd: Double, windowStart: Double, windowLength: Double): HorizonProfileRange {
@@ -43,7 +60,8 @@ internal fun horizonRoadMarkers(
     windowStartMeters: Double,
     riderMeters: Double,
     windowLengthMeters: Double,
-    distanceReliable: Boolean = true
+    distanceReliable: Boolean = true,
+    endIsUncertain: Boolean = false
 ): HorizonRoadMarkers {
     fun visible(distance: Double?): Double? {
         if (!enabled || distance == null || distance < riderMeters) return null
@@ -55,6 +73,7 @@ internal fun horizonRoadMarkers(
         guessWindow,
         endWindow,
         if (distanceReliable && endWindow != null && endMeters != null) endMeters - riderMeters else null,
-        if (distanceReliable && guessWindow != null) guessMeters - riderMeters else null
+        if (distanceReliable && guessWindow != null) guessMeters - riderMeters else null,
+        endIsUncertain
     )
 }

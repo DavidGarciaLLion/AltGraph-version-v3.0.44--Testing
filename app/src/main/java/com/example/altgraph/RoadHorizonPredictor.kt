@@ -12,6 +12,12 @@ import kotlin.math.*
  */
 class RoadHorizonPredictor(private val context: Context) {
 
+    private var roadSourceOverride: HorizonRoadSource? = null
+    private var horizonLogOverride: HorizonLog? = null
+    internal constructor(context: Context, source: HorizonRoadSource, log: HorizonLog? = null) : this(context) {
+        roadSourceOverride = source
+        horizonLogOverride = log
+    }
     private val elevationManager = ElevationManager.getInstance(context)
     private val appPrefs = AppPreferences.getInstance(context)
     private var lastPosSaveMs = 0L
@@ -62,7 +68,27 @@ class RoadHorizonPredictor(private val context: Context) {
         val lat: Double, val lng: Double, val heading: Double, val dist: Double,
         val step: Double, val speed: Double, val behindCount: Int
     )
-    private val fastWorker = LatestHorizonWorker<FastRequest, HorizonResult?>(executor) { request ->
+    private val logExecutor = java.util.concurrent.Executors.newSingleThreadExecutor { r ->
+        Thread(r, "HorizonLog").apply { isDaemon = true }
+    }
+    private val horizonLog: HorizonLog? by lazy {
+        horizonLogOverride ?: context.getExternalFilesDir(null)?.let { HorizonLog(File(it, "horizon_log.txt")) }
+    }
+    private fun logFast(request: FastRequest, result: HorizonResult?, reason: String, failure: String, ring: Boolean) {
+        logExecutor.execute {
+            try {
+                val log = horizonLog
+                if (log == null) Log.e("RoadHorizon", "External files directory unavailable for horizon log")
+                else log.append(request.lat, request.lng, request.heading, result?.totalDistanceMeters,
+                    reason, result?.guessFromMeters?.takeIf { it >= 0.0 }, failure, ring)
+            } catch (e: Exception) {
+                Log.e("RoadHorizon", "Cannot write horizon log", e)
+            }
+        }
+    }
+    private val fastWorker = LatestHorizonWorker<FastRequest, HorizonResult?>(executor, onSuperseded = { request ->
+        logFast(request, null, "superseded", "request replaced or cancelled before calculation", false)
+    }) { request ->
         predictHorizon(request.lat, request.lng, request.heading, request.dist, request.step,
             request.speed, request.behindCount, fastRoadSelection = true)
     }
@@ -284,8 +310,17 @@ class RoadHorizonPredictor(private val context: Context) {
         val totalDistanceMeters: Double,
         val guessFromMeters: Double = -1.0, // distancia desde la que el trazado es una suposición en un cruce (-1 = ninguna)
         val possibleEndMeters: Double? = null,
-        val guessIsDeadReckoning: Boolean = false
+        val guessIsDeadReckoning: Boolean = false,
+        val stopReason: StopReason? = null,
+        val ringEntered: Boolean = false,
+        val sampleStepMeters: Double? = null
     )
+
+    enum class StopReason { REACHED_DISTANCE, JUNCTION, ROAD_END, MAP_GAP, NO_ELEVATION, NO_MATCH }
+    @Volatile var lastStopReason: StopReason? = null
+        private set
+    @Volatile var lastRingEntered: Boolean = false
+        private set
 
     fun invalidate() { cachedMap.clear() }
 
@@ -320,11 +355,37 @@ class RoadHorizonPredictor(private val context: Context) {
         behindCount: Int = 0,
         fastRoadSelection: Boolean = false
     ): HorizonResult? {
-        // Disparar en segundo plano la descarga si estamos en Wi-Fi
-        elevationManager.considerDownload(lat, lng)
+        if (!fastRoadSelection) return calculateHorizon(lat, lng, headingIn, distanceMeters, sampleStepMeters, speedMps, behindCount, false)
+        val request = FastRequest(lat, lng, headingIn, distanceMeters, sampleStepMeters, speedMps, behindCount)
+        var result: HorizonResult? = null
+        var error: Exception? = null
+        try {
+            result = calculateHorizon(lat, lng, headingIn, distanceMeters, sampleStepMeters, speedMps, behindCount, true)
+            return result
+        } catch (e: Exception) {
+            error = e
+            throw e
+        } finally {
+            if (roadSourceOverride == null || horizonLogOverride != null) logFast(request, result, (if (error != null) "no match" else
+                (lastStopReason ?: StopReason.NO_MATCH).name.lowercase().replace('_', ' ')),
+                error?.let { "${it.javaClass.simpleName}: ${it.message}" } ?: lastFail, lastRingEntered)
+        }
+    }
 
-        val reader = ensureMapReader()
-        if (reader == null) { android.util.Log.w("RoadHorizon", "no map reader (permission/maps?)"); lastStatus = Status.NO_MAP; return null }
+    private fun calculateHorizon(
+        lat: Double, lng: Double, headingIn: Double, distanceMeters: Double,
+        sampleStepMeters: Double, speedMps: Double, behindCount: Int, fastRoadSelection: Boolean
+    ): HorizonResult? {
+        if (fastRoadSelection) {
+            lastFail = ""
+            lastStopReason = StopReason.NO_MATCH
+            lastRingEntered = false
+        }
+        // Disparar en segundo plano la descarga si estamos en Wi-Fi
+        if (roadSourceOverride == null) elevationManager.considerDownload(lat, lng)
+
+        val reader = roadSourceOverride ?: ensureMapReader()
+        if (reader == null) { android.util.Log.w("RoadHorizon", "no map reader (permission/maps?)"); lastStatus = Status.NO_MAP; if (fastRoadSelection) { lastStopReason = StopReason.MAP_GAP; lastFail = "no map reader" }; return null }
         val currentPoint = GeoPoint(lat, lng)
         val trailPts = trailSnapshot()
         // Rumbo de la trayectoria real si la hay; si no, el que llega del GPS
@@ -337,7 +398,7 @@ class RoadHorizonPredictor(private val context: Context) {
         if (anchorLat == 0.0) { anchorLat = lat; anchorLng = lng }
         if (!hasMoved && GeoPoint(anchorLat, anchorLng).distanceTo(currentPoint) > 6.0) hasMoved = true
         val stationary = !hasMoved && !(appPrefs.horizonHeadingMode == 1 && headingDeg != 0.0)
-        val nearbyRoads = reader.getRoadsNear(currentPoint, radiusMeters = 80.0)
+        val nearbyRoads = reader.roadsNear(currentPoint, 80.0)
         android.util.Log.i("RoadHorizon", "roads near=${nearbyRoads.size} heading=$headingDeg")
         if (nearbyRoads.isEmpty()) { lastStatus = Status.NO_ROAD; lastFail = "no roads in 80 m"; return null }
 
@@ -356,7 +417,11 @@ class RoadHorizonPredictor(private val context: Context) {
 
         // Tres pasadas cada vez mas permisivas: siempre se reconoce una calle si hay alguna cerca, aunque el rumbo del GPS sea malo
         if (fastRoadSelection) {
-            val snap = selectFastRoad(currentPoint, headingDeg, nearbyRoads)
+            val localRoads = reader.roadsNear(currentPoint, 250.0)
+                .distinctBy { listOf(it.points, it.name, it.ref, it.kind, it.oneway, it.isRoundabout) }
+                .filter { road -> road.points.any { it.distanceTo(currentPoint) <= 250.0 } }
+            val snapRoads = enforceRingDirections(nearbyRoads, recogniseHorizonRings(localRoads, currentPoint, 35.0))
+            val snap = selectFastRoad(currentPoint, headingDeg, snapRoads)
             if (snap != null) {
                 bestRoad = snap.road
                 bestIndex = snap.index
@@ -474,8 +539,10 @@ class RoadHorizonPredictor(private val context: Context) {
         var currentIndex = bestIndex + 1
         var accumulatedDist = 0.0
         val visitedRoads = mutableSetOf<String>()
+        val visitedRingPieces = mutableSetOf<List<GeoPoint>>()
         var guessFrom = if (deadReckon) 0.0 else -1.0
         var possibleEnd: Double? = null
+        var fastStopReason = StopReason.REACHED_DISTANCE
         var mainRoadName = bestRoad.name ?: bestRoad.ref
         if (mainRoadName == null) {
             // Tramo sin nombre en el mapa (carril, enlace, acera): se toma la calle con nombre más cercana a la posición
@@ -487,7 +554,10 @@ class RoadHorizonPredictor(private val context: Context) {
 
         while (accumulatedDist < distanceMeters && currentRoad != null) {
             val key = "${currentRoad.name}_${currentRoad.lengthMeters}"
-            if (!visitedRoads.add(key) && visitedRoads.size > 20) break // Prevenir bucles infinitos
+            if (!visitedRoads.add(key) && visitedRoads.size > 20) {
+                if (fastRoadSelection) fastStopReason = StopReason.JUNCTION
+                break
+            }
 
             var prevPt = projectedPoints.last()
             while (currentIndex < currentRoad.points.size && accumulatedDist < distanceMeters) {
@@ -507,7 +577,7 @@ class RoadHorizonPredictor(private val context: Context) {
             // "Ya visitado" solo cuenta con puntos de más de 30 m atrás: con tramos cortos (nodos de pasos, paradas...) el siguiente
             // punto queda a pocos metros del propio cruce y se rechazaba, cortando el trazado en una recta
             val olderPoints = pointsOlderThan(projectedPoints, 30.0)
-            val candidateRoads = reader.getRoadsNear(junctionPoint, radiusMeters = 30.0)
+            val candidateRoads = reader.roadsNear(junctionPoint, 30.0)
                 .filter { it !== currentRoad }
 
             var bestNextRoad: RoadSegment? = null
@@ -515,6 +585,59 @@ class RoadHorizonPredictor(private val context: Context) {
             var bestIsContinuation = false
             // Rumbo de llegada leído sobre los últimos ~15 m, para que un segmento corto y torcido no decida
             val currentBearing = bearingBack(projectedPoints, BEARING_LOOK_M) ?: headingDeg
+
+            if (fastRoadSelection) {
+                val localRoads = reader.roadsNear(junctionPoint, 250.0)
+                    .distinctBy { listOf(it.points, it.name, it.ref, it.kind, it.oneway, it.isRoundabout) }
+                val ringRoads = localRoads.filter { road ->
+                    road.points.any { it.distanceTo(junctionPoint) <= 250.0 }
+                }
+                val ring = touchingHorizonRing(junctionPoint, recogniseHorizonRings(ringRoads, junctionPoint))
+                if (ring != null) {
+                    if (ring.roads.any { it.points in visitedRingPieces }) {
+                        fastStopReason = StopReason.JUNCTION
+                        possibleEnd = accumulatedDist
+                        break
+                    }
+                    ring.roads.forEach { visitedRingPieces.add(it.points) }
+                    lastRingEntered = true
+                    val route = routeHorizonRing(ring, junctionPoint, currentRoad, currentBearing, localRoads, appPrefs.horizonJunctionMode)
+                    for (point in route.ringPath) {
+                        val previousPoint = projectedPoints.last()
+                        val distance = previousPoint.distanceTo(point)
+                        if (distance > 0.01) {
+                            accumulatedDist += distance
+                            projectedPoints.add(point)
+                            flatFlags.add(ringSegmentIsFlat(ring, previousPoint, point))
+                        }
+                        if (accumulatedDist >= distanceMeters) break
+                    }
+                    if (accumulatedDist >= distanceMeters) break
+                    val exit = route.exitRoad
+                    if (exit == null) {
+                        fastStopReason = StopReason.JUNCTION
+                        possibleEnd = accumulatedDist
+                        break
+                    }
+                    if (route.guessed && guessFrom < 0.0) guessFrom = accumulatedDist
+                    currentRoad = exit
+                    currentIndex = 1
+                    continue
+                }
+                val taggedEntry = touchingTaggedRoundabout(junctionPoint, localRoads)
+                if (taggedEntry != null) {
+                    lastRingEntered = true
+                    val gap = projectedPoints.last().distanceTo(taggedEntry)
+                    if (gap > 0.01) {
+                        accumulatedDist += gap
+                        projectedPoints.add(taggedEntry)
+                        flatFlags.add(false)
+                    }
+                    fastStopReason = StopReason.JUNCTION
+                    possibleEnd = accumulatedDist
+                    break
+                }
+            }
 
             var eligibleCount = 0
             for (tol in doubleArrayOf(25.0, 90.0)) {
@@ -592,14 +715,29 @@ class RoadHorizonPredictor(private val context: Context) {
                 currentIndex = 1
             } else {
                 if (!deadReckon) possibleEnd = accumulatedDist
+                if (fastRoadSelection) fastStopReason = StopReason.MAP_GAP
                 break // Fin de la vía o no hay continuación transitable
             }
         }
 
-        if (projectedPoints.size < 2 || accumulatedDist < 100.0) { lastStatus = Status.NO_ROAD; lastFail = "path shorter than 100 m (${accumulatedDist.toInt()})"; return null }
+        val shortRingStop = fastRoadSelection && lastRingEntered && fastStopReason == StopReason.JUNCTION
+        if (projectedPoints.size < 2 || (accumulatedDist < 100.0 && !shortRingStop)) {
+            if (fastRoadSelection) lastStopReason = fastStopReason
+            lastStatus = Status.NO_ROAD
+            lastFail = if (fastRoadSelection) "path too short (${accumulatedDist.toInt()} m)" else "path shorter than 100 m (${accumulatedDist.toInt()})"
+            return null
+        }
+        if (shortRingStop && accumulatedDist < 0.01 && behindCount == 0) {
+            lastStopReason = StopReason.JUNCTION
+            lastStatus = Status.NO_ROAD
+            lastFail = "no profile before roundabout entry"
+            return null
+        }
+        val actualStep = if (shortRingStop && accumulatedDist >= 0.01 && accumulatedDist < sampleStepMeters)
+            accumulatedDist else sampleStepMeters
 
         // 3. Muestrear elevación del MDT a lo largo de la polilínea proyectada
-        val samplePoints = resamplePath(projectedPoints, sampleStepMeters, distanceMeters)
+        val samplePoints = resamplePath(projectedPoints, actualStep, distanceMeters)
         val elevations = mutableListOf<Float>()
 
         for (p in samplePoints) {
@@ -609,17 +747,17 @@ class RoadHorizonPredictor(private val context: Context) {
             elevations.add(if (elev != null) elev.toFloat() + learned else -999f)
         }
         if (elevations.all { it <= -900f }) {
-            if (!ignoreMissingTerrain) { lastStatus = Status.NO_TERRAIN; return null }
+            if (!ignoreMissingTerrain) { lastStatus = Status.NO_TERRAIN; if (fastRoadSelection) { lastStopReason = StopReason.NO_ELEVATION; lastFail = "no elevation" }; return null }
             for (k in elevations.indices) elevations[k] = 0f
         }
 
         // Puentes y túneles: el MDT mide el suelo, así que se une con una recta la cota de entrada y la de salida
-        flattenBridges(elevations, projectedPoints, flatFlags, sampleStepMeters)
+        flattenBridges(elevations, projectedPoints, flatFlags, actualStep)
 
         // El 20 % de atrás sale de la trayectoria real recorrida; va delante del trazado y se suaviza junto con él
         var allPoints: List<GeoPoint> = samplePoints
         if (behindCount > 0) {
-            val behind = behindSamples(currentPoint, headingDeg, behindCount, sampleStepMeters)
+            val behind = behindSamples(currentPoint, headingDeg, behindCount, actualStep)
             val behindElev = behind.map { p ->
                 val e = elevationManager.getElevation(p.lat, p.lng)
                 if (e != null) e.toFloat() + (corr[cellKey(p.lat, p.lng)] ?: 0f) else -999f
@@ -634,8 +772,9 @@ class RoadHorizonPredictor(private val context: Context) {
             android.util.Log.w("RoadHorizon", "short/flat risk: requested=${distanceMeters.toInt()} m, path=${accumulatedDist.toInt()} m, missing elevations=$missingCount/${elevations.size}, terrain=${elevationManager.lastSource}")
         }
         fixMissingElevations(elevations)
-        smoothElevations(elevations, sampleStepMeters)
+        smoothElevations(elevations, actualStep)
         lastStatus = Status.OK
+        if (fastRoadSelection) lastStopReason = fastStopReason
         val maxGrade = appPrefs.horizonMaxGradePct.toDouble()
         android.util.Log.i("RoadHorizon", "road=$mainRoadName terrain=${elevationManager.lastSource} pts=${samplePoints.size} step=$sampleStepMeters dist=$accumulatedDist elev=${elevations.minOrNull()}..${elevations.maxOrNull()}")
 
@@ -643,7 +782,7 @@ class RoadHorizonPredictor(private val context: Context) {
         val grades = mutableListOf<Float>()
         for (i in 0 until elevations.size - 1) {
             val dE = (elevations[i + 1] - elevations[i]).toDouble()
-            val grade = (dE / sampleStepMeters) * 100.0
+            val grade = (dE / actualStep) * 100.0
             grades.add(grade.coerceIn(-maxGrade, maxGrade).toFloat())
         }
 
@@ -652,10 +791,13 @@ class RoadHorizonPredictor(private val context: Context) {
             grades = grades,
             coordinates = allPoints.map { Pair(it.lat, it.lng) },
             roadName = mainRoadName,
-            totalDistanceMeters = (elevations.size - 1) * sampleStepMeters,
-            guessFromMeters = if (guessFrom >= 0.0) guessFrom + behindCount * sampleStepMeters else -1.0,
-            possibleEndMeters = possibleEnd?.plus(behindCount * sampleStepMeters),
-            guessIsDeadReckoning = deadReckon
+            totalDistanceMeters = (elevations.size - 1) * actualStep,
+            guessFromMeters = if (guessFrom >= 0.0) guessFrom + behindCount * actualStep else -1.0,
+            possibleEndMeters = possibleEnd?.plus(behindCount * actualStep),
+            guessIsDeadReckoning = deadReckon,
+            stopReason = if (fastRoadSelection) fastStopReason else null,
+            ringEntered = fastRoadSelection && lastRingEntered,
+            sampleStepMeters = actualStep.takeIf { it != sampleStepMeters }
         ).also {
             lastDiagnostic = "road=$mainRoadName dist=${accumulatedDist.toInt()}m step=${sampleStepMeters.toInt()}m " +
                 "elev=${"%.0f".format(elevations.minOrNull() ?: 0f)}..${"%.0f".format(elevations.maxOrNull() ?: 0f)} " +

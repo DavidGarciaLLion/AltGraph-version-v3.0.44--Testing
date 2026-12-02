@@ -1,6 +1,6 @@
 # AltGraph test version: changes from v3.0.44
 
-This README describes the **current test version**, from the start of our work through **3.0.44-test4.23**. It compares the test build with the original AltGraph **v3.0.44**, based on [commit 17050be](https://github.com/DAVOE75/AltGraph/commit/17050be53ff6101ff0244b8b4614fe85fd209c44).
+This README describes changes from the start of our work through **3.0.44-test4.25**, plus the separate **4.26 recovery** and **4.27 roundabout** candidates described below. It compares the test build with the original AltGraph **v3.0.44**, based on [commit 17050be](https://github.com/DAVOE75/AltGraph/commit/17050be53ff6101ff0244b8b4614fe85fd209c44).
 
 The test version is experimental. It is not an official AltGraph release.
 
@@ -10,7 +10,9 @@ The test version is experimental. It is not an official AltGraph release.
 - Its Android package is `com.example.altgraph.testversion`; its Karoo extension ID is `altgraphtest`. Its map-overlay and climb-alert IDs are also separate, to avoid conflicts with the original.
 - The original app's update-manifest link is not used by the test version.
 - The test app has its own settings; it does not automatically share the original app's settings. Select the test extension's data fields in your Karoo ride profile when testing.
-- Latest file: [ALTGRAPH-test-version-latest update.apk](./ALTGRAPH-test-version-latest%20update.apk). It is version **3.0.44-test4.23**, version code **488**.
+- Preserved existing file: [ALTGRAPH-test-version-latest update.apk](./ALTGRAPH-test-version-latest%20update.apk). It is version **3.0.44-test4.25**, version code **490**.
+- Separate experimental candidate: [ALTGRAPH-test4.26-recovery-candidate.apk](./ALTGRAPH-test4.26-recovery-candidate.apk), version **3.0.44-test4.26**, version code **491**. Its source was reconstructed from older source and compiled 4.25 behaviour, not recovered exactly. The 4.25 APK has been kept unchanged.
+- Separate experimental roundabout candidate: [ALTGRAPH-test4.27-roundabout-candidate.apk](./ALTGRAPH-test4.27-roundabout-candidate.apk), version **3.0.44-test4.27**, version code **492**. It is based on the reconstructed 4.26 source. The earlier APKs are preserved.
 - Install a compatible update **over the existing test app**, without uninstalling it, to keep its test settings. The package and signing certificate have been checked against the previous test build.
 
 ## 2. 3D vertical fitting and terrain shape
@@ -52,9 +54,14 @@ Location: **3D → 3D Fitting & Road → Faster turn detection**.
 - This is **optional, off by default**, and independent of the vertical-fitting switch.
 - Without a loaded route, the alternative mode considers the rider's direction as well as proximity to the predicted road. It can request a new prediction sooner when the rider leaves the held path or changes direction.
 - The mode uses RoadAhead-inspired tracking and road selection while retaining AltGraph's own road-following and elevation logic. It is not a full RoadAhead engine replacement, and faster results are not guaranteed at every junction.
-- Background requests are coordinated so an older result cannot simply replace a newer request. The 3D graph can show **Updating road…** or **Road update unavailable** when appropriate.
+- Background requests are coordinated so an older result cannot simply replace a newer request. The 3D graph can show **Updating road…** while a road update is pending; the duplicate **Road update unavailable** message was removed in 4.25.
 - The route-free prediction is shared, so this setting also affects the **radar**. The alternative road-selection mode does not apply the prefer-cycleway setting.
 - With the option off, the original prediction path is retained. Real-world timing and behaviour still need ride testing.
+- **4.27, only with Faster turn detection enabled:** recognised roundabout rings take priority at a touching junction. Shape recognition also considers circular rings assembled from multiple road pieces. The predictor follows the ring in its drawn direction and chooses an exit by entry-road name, road number, then junction priority. An unmatched exit is marked as a guess.
+- If an exit cannot be identified, the known path stops at the ring entry. It also stops there when a labelled roundabout touches the junction but its complete ring cannot be recognised. Very short approaches can use finer real-elevation sampling to show the endpoint; if the rider is exactly at the entry and no behind samples are available, no profile or marker can be displayed. An uncertain ending uses the existing grey dashed continuation and, when road markers are enabled, a neutral circled question mark rather than a red road-end warning. An omitted or unreadable map does not prove a road has ended.
+- Faster-mode requests are recorded in the app's external files as `horizon_log.txt`, with a 1 MiB rotation and one previous file, `horizon_log.txt.previous`. Requests replaced before calculation are recorded as `superseded`. The log includes location and heading; share it only if comfortable sharing that information.
+- Roundabout recognition references **Road Ahead**, created by Glen Sinnott, Apache License 2.0: https://github.com/gsq480/karoo-roadahead. Its original licence and notice are included in the app assets.
+- The new behaviour has synthetic tests and an emulator check with a public map, but has **not** been validated on the Karoo or with its installed map. The reported failure was not reproduced in the earlier public-map replay; real-ride results may differ.
 
 ## 5. Junction and possible road-end markers
 
@@ -62,9 +69,10 @@ Location: **3D → 3D Fitting & Road → Junction and possible road end markers*
 
 - Optional and **off by default**; independent of vertical fitting and faster turn detection.
 - In the route-free 3D prediction, a **fork badge** identifies the first point where the predicted road becomes a guess. It does **not** mark every junction, turn or roundabout.
-- A **warning badge and distance** can identify a **possible road end** when no continuation is found.
+- A **red warning badge** can identify a **possible road end** when no continuation is found. The distance appears above the badge only when the position and prediction are reliable; the junction badge can also show its distance above it when reliable.
 - A map gap or road-selection limitation can also produce a possible-end warning; it is not proof of a real dead end. Very short predictions may not be displayed by the existing predictor.
 - When enabled, the new fork badge replaces the old guessed-road `?` POI on the 3D graph. The original Pro guess setting remains available when the new marker option is off.
+- In the 4.26 candidate, a thin grey dashed line continues from the end of a partially known profile. It is not a prediction of the terrain. When no profile is known, the graph area stays blank rather than drawing a flat road or an unanchored line.
 
 ## 6. More 3D header data
 
@@ -117,7 +125,7 @@ Settings are organised into independently expandable groups with coloured headin
 
 ## 9. Testing and remaining checks
 
-- Builds and focused regression tests were run during development, including fitting, colour boundaries, sensor handling, road prediction and marker tests. The latest build also passed its targeted regression test.
+- Builds and focused regression tests were run during development, including fitting, colour boundaries, sensor handling, road prediction and marker tests. The 4.26 recovery candidate passed 24 focused unit tests and seven emulator rendering tests; these do not establish complete equivalence with the lost 4.25 source.
 - Recent settings-panel changes, collapsed 2D headings, pinned tabs in dark and light themes, and reopening the unlocked licence section were checked on the Android emulator.
 - Emulator checks do not replace testing on the **Karoo 3**. In particular, check the header and pinned tabs on the device, WAHOO colours in different light, live sensor values, and route-free prediction and markers during real rides.
 - Road-end warnings and predicted junction choices are advisory and depend on available map data. Do not rely on them as a substitute for the road ahead.
@@ -131,5 +139,14 @@ Settings are organised into independently expandable groups with coloured headin
 5. Added Karoo header metrics and heart-rate zone colouring.
 6. Reorganised all settings tabs, added gradient-label rounding and corrected the 2D collapsed-heading layout.
 7. Refined the app header, pinned the tab bar while scrolling, and compacted the Elite licence section.
+8. Refined the road-end warning and settings title in 4.25, then reconstructed the source and added the dashed unknown-profile continuation in the separate 4.26 candidate.
 
 This sequence is a summary of the **final result**, not a list of every intermediate experiment or temporary preview.
+
+## 11. Proposed prediction fallback (not implemented)
+
+If Faster Turn Detection cannot predict a continuation, try another plausible connected, rideable road instead of immediately treating the road as ended. At a genuine choice of exits, the rider's preference is to try the left exit first, even if it is not the eventual route.
+
+Make the fallback clearly identifiable as a guess, and replace it when fresh GPS position and direction show that the rider took another road. Retry promptly using new information, but avoid an unlimited rapid retry loop. Do not invent a road when no usable map connection exists.
+
+Investigate the roundabout ride and the user's horizon.txt diagnostic file before deciding how to implement or test this proposal.
