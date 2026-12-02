@@ -577,7 +577,7 @@ class RoadHorizonPredictor(private val context: Context) {
             // "Ya visitado" solo cuenta con puntos de más de 30 m atrás: con tramos cortos (nodos de pasos, paradas...) el siguiente
             // punto queda a pocos metros del propio cruce y se rechazaba, cortando el trazado en una recta
             val olderPoints = pointsOlderThan(projectedPoints, 30.0)
-            val candidateRoads = reader.roadsNear(junctionPoint, 30.0)
+            var candidateRoads = reader.roadsNear(junctionPoint, 30.0)
                 .filter { it !== currentRoad }
 
             var bestNextRoad: RoadSegment? = null
@@ -592,7 +592,9 @@ class RoadHorizonPredictor(private val context: Context) {
                 val ringRoads = localRoads.filter { road ->
                     road.points.any { it.distanceTo(junctionPoint) <= 250.0 }
                 }
-                val ring = touchingHorizonRing(junctionPoint, recogniseHorizonRings(ringRoads, junctionPoint))
+                // Rings are looked for out to the widest junction tolerance (90 m), not only where one touches this point.
+                val nearRings = recogniseHorizonRings(ringRoads, junctionPoint, 90.0)
+                val ring = touchingHorizonRing(junctionPoint, nearRings)
                 if (ring != null) {
                     if (ring.roads.any { it.points in visitedRingPieces }) {
                         fastStopReason = StopReason.JUNCTION
@@ -637,6 +639,11 @@ class RoadHorizonPredictor(private val context: Context) {
                     possibleEnd = accumulatedDist
                     break
                 }
+                // A ring is only ever entered through the ring rule above, where a road touches it. The ordinary
+                // junction search must not jump onto a nearby ring as if it were a plain two way road: on maps
+                // without the roundabout label that sent the path the wrong way round the ring (M3 junction 6, R125).
+                val ringPieces = nearRings.flatMap { it.roads }.map { it.points }.toSet()
+                if (ringPieces.isNotEmpty()) candidateRoads = candidateRoads.filter { it.points !in ringPieces }
             }
 
             var eligibleCount = 0
