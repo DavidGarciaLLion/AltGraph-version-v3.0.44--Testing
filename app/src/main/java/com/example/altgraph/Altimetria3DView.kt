@@ -1946,13 +1946,13 @@ class Altimetria3DView @JvmOverloads constructor(
             canvas.clipRect(left - depth3dX, 0f, right, h)
         }
 
-        val roadAheadShading = isHorizonProfile && !hasLoadedRoute && !isClimbMode &&
+        val roadAheadShading = !isClimbMode &&
             altimetriaStyle == AltimetriaStyle.CLASSIC &&
             AppPreferences.getInstance(context).roadAheadStyleShading && riderProgress in 0f..1f
         val riderSample = if (roadAheadShading) {
             distToSampleIdx(riderProgress * totalMetersAhead, totalMetersAhead, totalMicroSamples)
         } else 0f
-        val guessSample = if (roadAheadShading) horizonGuessWindowMeters?.takeIf { it <= totalMetersAhead }?.let {
+        val guessSample = if (roadAheadShading && isHorizonProfile && !hasLoadedRoute) horizonGuessWindowMeters?.takeIf { it <= totalMetersAhead }?.let {
             maxOf(riderSample, distToSampleIdx(it, totalMetersAhead, totalMicroSamples))
         } else null
 

@@ -93,10 +93,12 @@ class HeaderAppearanceTest {
             assertTrue("Current gradient must not have a white border", pixels(image, 20, 160, Color.WHITE) == 0)
             assertTrue("Max gradient must not have a white border", pixels(image, 165, 310, Color.WHITE) == 0)
         }
-        val on = render(ProfileColorScheme.WAHOO, false, AppPreferences.HEADER_STAT_KAROO_SPEED, shading = true)
-        val off = render(ProfileColorScheme.WAHOO, false, AppPreferences.HEADER_STAT_KAROO_SPEED, shading = false)
-        assertTrue("Header changes must not depend on shading",
-            (0 until 110).all { y -> (0 until 480).all { x -> on.getPixel(x, y) == off.getPixel(x, y) } })
+        for (route in listOf(false, true)) {
+            val on = render(ProfileColorScheme.WAHOO, route, AppPreferences.HEADER_STAT_KAROO_SPEED, shading = true)
+            val off = render(ProfileColorScheme.WAHOO, route, AppPreferences.HEADER_STAT_KAROO_SPEED, shading = false)
+            assertTrue("Header changes must not depend on shading",
+                (0 until 110).all { y -> (0 until 480).all { x -> on.getPixel(x, y) == off.getPixel(x, y) } })
+        }
     }
 
     @Test fun karooSpeedIsBolderAndLargerThanTheEquivalentOrdinarySpeed() {

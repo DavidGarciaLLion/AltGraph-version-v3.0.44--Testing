@@ -1,6 +1,6 @@
 # AltGraph test version: changes from v3.0.44
 
-This README describes changes from the start of our work through **3.0.44-test4.25**, plus the separate **4.26 recovery**, **4.27 roundabout**, **4.28 ring-fix**, **4.29 shading** and **4.30 header** candidates described below. It compares the test build with the original AltGraph **v3.0.44**, based on [commit 17050be](https://github.com/DAVOE75/AltGraph/commit/17050be53ff6101ff0244b8b4614fe85fd209c44).
+This README describes changes from the start of our work through **3.0.44-test4.25**, plus the separate **4.26–4.31** candidates described below. It compares the test build with the original AltGraph **v3.0.44**, based on [commit 17050be](https://github.com/DAVOE75/AltGraph/commit/17050be53ff6101ff0244b8b4614fe85fd209c44).
 
 The test version is experimental. It is not an official AltGraph release.
 
@@ -16,7 +16,15 @@ The test version is experimental. It is not an official AltGraph release.
 - Separate experimental ring-fix candidate: [ALTGRAPH-test4.28-ring-fix-candidate.apk](./ALTGRAPH-test4.28-ring-fix-candidate.apk), version **3.0.44-test4.28**, version code **493**. It applies the supplied patch to 4.27.
 - Separate experimental shading candidate: `ALTGRAPH-test4.29-road-ahead-style.apk`, version **3.0.44-test4.29**, version code **494**. It builds on 4.28 and is available locally, but is not included in this repository.
 - Separate experimental header candidate: [ALTGRAPH-test4.30-headers.apk](./ALTGRAPH-test4.30-headers.apk), version **3.0.44-test4.30**, version code **495**. It builds on 4.29.
+- Separate experimental route-shading candidate: [ALTGRAPH-test4.31-route-shading.apk](./ALTGRAPH-test4.31-route-shading.apk), version **3.0.44-test4.31**, version code **496**. It builds on 4.30.
 - Install a compatible update **over the existing test app**, without uninstalling it, to keep its test settings. The package and signing certificate have been checked against the previous test build.
+
+## 4.31: shading with or without a route
+
+- **Road Ahead style shading** now greys the ridden part and hides overlapping ridden gradient labels in the main Classic 3D graph, both with and without a loaded route. When disabled, the previous drawing is retained.
+- Guess dimming and the guess tick remain specific to Tactical Horizon predictions; a loaded route is not treated as guessed road. Other graph styles and the separate climb viewer are unchanged.
+- The rider beacon/dot option and header appearance from 4.30 already work with and without a route. The marker-distance layout applies when Tactical Horizon road markers are present.
+- Emulator tests cover both route modes; real Karoo ride testing is still needed.
 
 ## 4.30: header appearance
 
@@ -28,12 +36,12 @@ The test version is experimental. It is not an official AltGraph release.
 
 ## 4.29: optional Road Ahead style shading
 
-Location: **Style → Profile Styles & Colours → Road Ahead style shading**. The switch is on by default and affects only Classic 3D Tactical Horizon without a loaded route, in either prediction mode. Turn it off to retain the previous drawing.
+Location: **Style → Profile Styles & Colours → Road Ahead style shading**. The switch is on by default. In 4.29–4.30 it applied only to Classic 3D Tactical Horizon without a loaded route; 4.31 extends the ridden shading to Classic 3D with or without a route.
 
 - The ridden ribbon is grey, with a subdued top line; gradient labels are hidden unless they fit entirely ahead of the rider.
 - From the guess point, the known ribbon and its gradient labels are dimmed; the profile line remains bright. A short tick marks the guess and the existing fork badge remains available. The light-background theme dims towards white. The dashed unknown continuation is unchanged.
 - Junction, confirmed road-end and uncertain-end distances use a 15% smaller number centred over the badge, with a small raised unit. These marker labels also revert when the switch is off.
-- This changes drawing only, not prediction, matching, marker selection or logging. Route mode, other graph styles and the radar are unchanged.
+- This changes drawing only, not prediction, matching, marker selection or logging. Other graph styles and the radar are unchanged.
 - This is a test build: visibility, especially the dimmed ribbon in sunlight, still needs a real Karoo ride.
 
 ## 2. 3D vertical fitting and terrain shape

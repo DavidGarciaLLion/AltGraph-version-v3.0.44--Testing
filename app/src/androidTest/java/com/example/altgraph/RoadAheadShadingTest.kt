@@ -35,7 +35,7 @@ class RoadAheadShadingTest {
                     isHorizonProfile = horizon
                     hasLoadedRoute = route
                     horizonGuessWindowMeters = guess
-                    horizonProfileRange = HorizonProfileRange(0.0, 1000.0)
+                    horizonProfileRange = if (horizon && !route) HorizonProfileRange(0.0, 1000.0) else null
                     flatProfile = false
                     showGearBadge = false
                     gearWallEnabled = false
@@ -84,11 +84,37 @@ class RoadAheadShadingTest {
         fromY: Int = 0, toY: Int = a.height): Boolean =
         (fromY until toY).all { y -> (fromX until toX).all { x -> a.getPixel(x, y) == b.getPixel(x, y) } }
 
-    @Test fun switchOffAndRouteModePreserveExistingDrawing() {
+    @Test fun switchOffAndOtherStylesPreserveExistingDrawing() {
         assertTrue(equalPixels(render(false, horizon = true, guess = 600.0),
-            render(false, horizon = false, guess = 600.0)))
-        assertTrue(equalPixels(render(false, route = true, guess = 600.0),
-            render(true, route = true, guess = 600.0)))
+            render(false, horizon = true)))
+        for (route in listOf(false, true)) {
+            assertTrue("Other styles must not use Classic shading",
+                equalPixels(render(false, route = route, style = AltimetriaStyle.GLOBAL_ISOMETRIC),
+                    render(true, route = route, style = AltimetriaStyle.GLOBAL_ISOMETRIC)))
+        }
+    }
+
+    @Test fun riddenShadingWorksWithAndWithoutARoute() {
+        for ((horizon, route) in listOf(false to true, false to false, true to false)) {
+            for (light in listOf(false, true)) {
+                val shaded = render(true, horizon = horizon, route = route, light = light)
+                val shadedLabels = render(true, horizon = horizon, route = route, light = light, labels = true)
+                val original = render(false, horizon = horizon, route = route, light = light)
+                assertTrue("Ridden labels must disappear in both route modes",
+                    equalPixels(shaded, shadedLabels, 0, 115))
+                assertTrue("The road ahead must be unchanged without a guess",
+                    equalPixels(shaded, original, 145, 460, 240, 280))
+                assertFalse("The ridden face must change when shading is enabled",
+                    equalPixels(shaded, original, 20, 100, 240, 280))
+                assertTrue("An overlapping label must be hidden in both route modes",
+                    equalPixels(render(true, horizon = horizon, route = route, light = light, rider = 0.125f),
+                        render(true, horizon = horizon, route = route, light = light, rider = 0.125f, labels = true),
+                        0, 110))
+            }
+        }
+        assertTrue("Loaded routes must not display horizon guess shading",
+            equalPixels(render(true, horizon = false, route = true),
+                render(true, horizon = true, route = true, guess = 600.0)))
     }
 
     @Test fun riddenFaceIsGreyAndHasNoPercentageLabels() {
@@ -163,8 +189,8 @@ class RoadAheadShadingTest {
 
     @Test fun beaconCanBeReplacedByAWhiteDotOnTheProfile() {
         for (route in listOf(false, true)) {
-            val beacon = render(true, route = route)
-            val dot = render(true, route = route, beacon = false)
+            val beacon = render(true, horizon = !route, route = route)
+            val dot = render(true, horizon = !route, route = route, beacon = false)
             assertTrue("Disabling the beacon must not change the road ahead",
                 equalPixels(beacon, dot, 170, 470))
             val dotCenter = (100 until 320).any { y -> (80 until 160).any { x ->
