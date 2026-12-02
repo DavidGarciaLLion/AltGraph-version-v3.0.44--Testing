@@ -1,6 +1,6 @@
 # AltGraph test version: changes from v3.0.44
 
-This README describes changes from the start of our work through **3.0.44-test4.25**, plus the separate **4.26 recovery** and **4.27 roundabout** candidates described below. It compares the test build with the original AltGraph **v3.0.44**, based on [commit 17050be](https://github.com/DAVOE75/AltGraph/commit/17050be53ff6101ff0244b8b4614fe85fd209c44).
+This README describes changes from the start of our work through **3.0.44-test4.25**, plus the separate **4.26 recovery**, **4.27 roundabout** and **4.28 ring-fix** candidates described below. It compares the test build with the original AltGraph **v3.0.44**, based on [commit 17050be](https://github.com/DAVOE75/AltGraph/commit/17050be53ff6101ff0244b8b4614fe85fd209c44).
 
 The test version is experimental. It is not an official AltGraph release.
 
@@ -13,6 +13,7 @@ The test version is experimental. It is not an official AltGraph release.
 - Preserved existing file: [ALTGRAPH-test-version-latest update.apk](./ALTGRAPH-test-version-latest%20update.apk). It is version **3.0.44-test4.25**, version code **490**.
 - Separate experimental candidate: [ALTGRAPH-test4.26-recovery-candidate.apk](./ALTGRAPH-test4.26-recovery-candidate.apk), version **3.0.44-test4.26**, version code **491**. Its source was reconstructed from older source and compiled 4.25 behaviour, not recovered exactly. The 4.25 APK has been kept unchanged.
 - Separate experimental roundabout candidate: [ALTGRAPH-test4.27-roundabout-candidate.apk](./ALTGRAPH-test4.27-roundabout-candidate.apk), version **3.0.44-test4.27**, version code **492**. It is based on the reconstructed 4.26 source. The earlier APKs are preserved.
+- Separate experimental ring-fix candidate: [ALTGRAPH-test4.28-ring-fix-candidate.apk](./ALTGRAPH-test4.28-ring-fix-candidate.apk), version **3.0.44-test4.28**, version code **493**. It applies the supplied patch to 4.27.
 - Install a compatible update **over the existing test app**, without uninstalling it, to keep its test settings. The package and signing certificate have been checked against the previous test build.
 
 ## 2. 3D vertical fitting and terrain shape
@@ -58,10 +59,11 @@ Location: **3D → 3D Fitting & Road → Faster turn detection**.
 - The route-free prediction is shared, so this setting also affects the **radar**. The alternative road-selection mode does not apply the prefer-cycleway setting.
 - With the option off, the original prediction path is retained. Real-world timing and behaviour still need ride testing.
 - **4.27, only with Faster turn detection enabled:** recognised roundabout rings take priority at a touching junction. Shape recognition also considers circular rings assembled from multiple road pieces. The predictor follows the ring in its drawn direction and chooses an exit by entry-road name, road number, then junction priority. An unmatched exit is marked as a guess.
+- **4.28:** the supplied patch excludes recognised rings within 90 m from the ordinary junction search in Faster turn detection, so they can be entered only through the touching-ring rule. It does not change exit selection or add the other changes proposed in the ride findings.
 - If an exit cannot be identified, the known path stops at the ring entry. It also stops there when a labelled roundabout touches the junction but its complete ring cannot be recognised. Very short approaches can use finer real-elevation sampling to show the endpoint; if the rider is exactly at the entry and no behind samples are available, no profile or marker can be displayed. An uncertain ending uses the existing grey dashed continuation and, when road markers are enabled, a neutral circled question mark rather than a red road-end warning. An omitted or unreadable map does not prove a road has ended.
 - Faster-mode requests are recorded in the app's external files as `horizon_log.txt`, with a 1 MiB rotation and one previous file, `horizon_log.txt.previous`. Requests replaced before calculation are recorded as `superseded`. The log includes location and heading; share it only if comfortable sharing that information.
 - Roundabout recognition references **Road Ahead**, created by Glen Sinnott, Apache License 2.0: https://github.com/gsq480/karoo-roadahead. Its original licence and notice are included in the app assets.
-- The new behaviour has synthetic tests and an emulator check with a public map, but has **not** been validated on the Karoo or with its installed map. The reported failure was not reproduced in the earlier public-map replay; real-ride results may differ.
+- The 4.27 build has been ridden on the Karoo, with roundabout behaviour reported for investigation. The 4.28 patch has synthetic emulator tests, including a split approach to an unlabelled ring, but has **not** been validated on a Karoo ride or with its installed map. The reported failure was not reproduced in the earlier public-map replay; real-ride results may differ.
 
 ## 5. Junction and possible road-end markers
 

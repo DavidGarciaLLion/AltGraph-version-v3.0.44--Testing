@@ -23,8 +23,8 @@ android {
         applicationId = "com.example.altgraph.testversion"
         minSdk = 26
         targetSdk = 34
-        versionCode = 492
-        versionName = "3.0.44-test4.27"
+        versionCode = 493
+        versionName = "3.0.44-test4.28"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

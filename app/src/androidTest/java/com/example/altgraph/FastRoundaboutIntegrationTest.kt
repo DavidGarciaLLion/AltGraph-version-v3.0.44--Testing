@@ -4,6 +4,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlin.math.cos
 import kotlin.math.sin
+import kotlin.math.atan2
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -46,6 +47,57 @@ class FastRoundaboutIntegrationTest {
 
     private fun road(points: List<GeoPoint>, ring: Boolean = false) =
         RoadSegment(points, null, null, "residential", false, ring, false, false)
+
+    @Test fun splitApproachEntersUnlabelledRingInDrawnDirection() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val prefs = AppPreferences.getInstance(context)
+        val oldMode = prefs.horizonJunctionMode
+        val oldLat = prefs.horizonLastLat
+        val oldLng = prefs.horizonLastLng
+        try {
+            prefs.horizonJunctionMode = 2
+            val centre = GeoPoint(53.5, -6.5)
+            val ringPoints = (0..24).map {
+                val angle = 2.0 * Math.PI * it / 24
+                GeoPoint(centre.lat + 20.0 * sin(angle) / 111320.0,
+                    centre.lng + 20.0 * cos(angle) / (111320.0 * cos(Math.toRadians(centre.lat))))
+            }
+            val entry = ringPoints[18]
+            val split = offset(offset(centre, 270.0, 26.0), 180.0, 35.0)
+            assertEquals(30.0, split.distanceTo(entry), 0.5)
+            val rider = offset(split, 135.0, 45.0)
+            val approach = road(listOf(offset(split, 135.0, 90.0), split))
+            val entryArm = RoadSegment(listOf(split, entry), null, null, "residential", true, false, false, false)
+            val returnArm = RoadSegment(listOf(ringPoints[16], split), null, null, "residential", true, false, false, false)
+            val exit = road(listOf(ringPoints[23], offset(ringPoints[23], 90.0, 100.0)))
+            val ring = road(ringPoints)
+            val source = HorizonRoadSource { _, _ -> listOf(approach, entryArm, returnArm, ring, exit) }
+            val predictor = RoadHorizonPredictor(context, source).apply { ignoreMissingTerrain = true }
+            val result = predictor.predictHorizon(rider.lat, rider.lng, 315.0, 140.0, 1.0, 2.0, 0, true)
+            assertNotNull(predictor.lastFail, result)
+            assertTrue(result!!.ringEntered)
+            val path = result.coordinates.map { (lat, lng) -> GeoPoint(lat, lng) }
+            val armMidpoint = GeoPoint((split.lat + entry.lat) / 2.0, (split.lng + entry.lng) / 2.0)
+            assertTrue("The path must use the entry arm", path.any { it.distanceTo(armMidpoint) < 1.5 })
+            val entryIndex = path.indexOfFirst { it.distanceTo(entry) < 1.5 }
+            assertTrue("The path must reach the ring entry", entryIndex >= 0)
+            val exitIndex = path.indexOfFirst { it.distanceTo(ringPoints[23]) < 1.5 }
+            assertTrue("The path must follow the ring to its exit", exitIndex > entryIndex)
+            val ringPath = path.subList(entryIndex, exitIndex + 1)
+            fun angle(point: GeoPoint): Double = atan2(
+                point.lat - centre.lat,
+                (point.lng - centre.lng) * cos(Math.toRadians(centre.lat))
+            )
+            for ((a, b) in ringPath.zipWithNext()) {
+                val advance = (angle(b) - angle(a) + 3.0 * Math.PI) % (2.0 * Math.PI) - Math.PI
+                assertTrue("Ring travel must follow its drawn direction: $advance", advance >= -0.001)
+            }
+        } finally {
+            prefs.horizonJunctionMode = oldMode
+            prefs.horizonLastLat = oldLat
+            prefs.horizonLastLng = oldLng
+        }
+    }
 
     @Test fun followsTwoPieceRingAndChoosesRequestedExit() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
