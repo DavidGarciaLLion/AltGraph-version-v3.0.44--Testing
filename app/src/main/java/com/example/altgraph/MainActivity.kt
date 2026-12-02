@@ -410,6 +410,21 @@ class MainActivity : Activity() {
         styleCard.addView(styleDescText)
         styleCard.addView(styleSpinner)
 
+        val roadAheadShadingCard = createCardContainer()
+        roadAheadShadingCard.addView(Switch(this).apply {
+            text = getString(R.string.test_road_ahead_style_shading)
+            textSize = 15f
+            setTextColor(Color.WHITE)
+            isChecked = prefs.roadAheadStyleShading
+            setOnCheckedChangeListener { _, isChecked -> prefs.roadAheadStyleShading = isChecked }
+        })
+        roadAheadShadingCard.addView(TextView(this).apply {
+            text = getString(R.string.test_road_ahead_style_shading_desc)
+            textSize = 12f
+            setTextColor(Color.LTGRAY)
+            setPadding(0, 4, 0, 4)
+        })
+
         val colorSchemeCard = createCardContainer()
         colorSchemeCard.addView(createSectionLabel(getString(R.string.test_profile_color_scheme)))
         val colorSchemes = ProfileColorScheme.entries
@@ -1396,6 +1411,13 @@ class MainActivity : Activity() {
             setTextColor(Color.LTGRAY)
             setPadding(0, 4, 0, 8)
         })
+        beaconCard.addView(Switch(this).apply {
+            text = getString(R.string.setting_show_rider_beacon)
+            textSize = 15f
+            setTextColor(Color.WHITE)
+            isChecked = prefs.showRiderBeacon
+            setOnCheckedChangeListener { _, checked -> prefs.showRiderBeacon = checked }
+        })
         fun <T> beaconRow(label: String, options: List<Pair<T, String>>, current: T, shared: MutableList<Button> = mutableListOf(), onPick: (T) -> Unit) {
             if (label.isNotEmpty()) beaconCard.addView(createValueText(label))
             val row = LinearLayout(this).apply {
@@ -1914,7 +1936,7 @@ class MainActivity : Activity() {
             "#D1B3F5", "#6B21A8", "#292231", "#F2EAF9",
             { getString(R.string.group_style_profiles_summary, getString(prefs.altimetriaStyle.titleRes),
                 if (prefs.profileColorScheme == ProfileColorScheme.WAHOO) "WAHOO" else "Altgraph") },
-            listOf(styleCard, colorSchemeCard, lightBgCard), tabEstiloContainer, refreshStyleGroupSummaries)
+            listOf(styleCard, colorSchemeCard, roadAheadShadingCard, lightBgCard), tabEstiloContainer, refreshStyleGroupSummaries)
         addSettingsGroup(getString(R.string.group_style_text), android.R.drawable.ic_menu_edit,
             "#FDBA74", "#9A3412", "#30251E", "#FFF0E4",
             { getString(R.string.group_style_text_summary) },

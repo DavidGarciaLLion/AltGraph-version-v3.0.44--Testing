@@ -177,6 +177,8 @@
     <string name="setting_poi_summits">Summits &amp; Passes</string>
     <string name="setting_show_3d_zoom">Enable Touch Zoom Controls on Global Route 3D</string>
     <string name="setting_show_horizon_zoom">Enable Touch Zoom Controls on Tactical Horizon 3D</string>
+    <string name="test_road_ahead_style_shading">Road Ahead style shading</string>
+    <string name="test_road_ahead_style_shading_desc">Classic 3D without a route: grey ridden road and dimmed guessed road.</string>
     <string name="setting_show_climb_zoom">Enable Touch Zoom Controls on Climb Viewer</string>
     <string name="setting_custom_maps_title">Custom Cartography Management</string>
     <string name="setting_custom_maps_desc">Discovers and imports high-resolution vector map packs (.mbtiles / .map) for Karoo</string>
@@ -559,8 +561,9 @@ Terrain files: %3$d (%4$d MB)
     <string name="voice_finish_2km">2 kilometers</string>
     <string name="voice_finish_1km">1 kilometer</string>
     <string name="voice_finish_500m">500 meters</string>
-    <string name="setting_beacon_title">Rider Beacon (Global 3D)</string>
+    <string name="setting_beacon_title">Rider Beacon (3D)</string>
     <string name="setting_beacon_desc">Choose the size, shape and color of the rider marker</string>
+    <string name="setting_show_rider_beacon">Show rider beacon (off: small white dot)</string>
     <string name="beacon_label_size">Size</string>
     <string name="beacon_size_small">Small</string>
     <string name="beacon_size_medium">Medium</string>

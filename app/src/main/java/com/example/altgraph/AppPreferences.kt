@@ -187,6 +187,10 @@ class AppPreferences(context: Context) {
         get() = prefs.getString(KEY_BEACON_SHAPE, "circle") ?: "circle"
         set(value) = prefs.edit().putString(KEY_BEACON_SHAPE, value).apply()
 
+    var showRiderBeacon: Boolean
+        get() = prefs.getBoolean(KEY_SHOW_RIDER_BEACON, true)
+        set(value) = prefs.edit().putBoolean(KEY_SHOW_RIDER_BEACON, value).apply()
+
     // Puntos de interés: interruptor general y tipos de Hammerhead visibles (por defecto todos)
     var showPois: Boolean
         get() = prefs.getBoolean(KEY_SHOW_POIS, true)
@@ -272,6 +276,10 @@ class AppPreferences(context: Context) {
     var horizonRoadMarkers: Boolean
         get() = prefs.getBoolean("test_horizon_road_markers", false)
         set(value) = prefs.edit().putBoolean("test_horizon_road_markers", value).apply()
+
+    var roadAheadStyleShading: Boolean
+        get() = prefs.getBoolean("test_road_ahead_style_shading", true)
+        set(value) = prefs.edit().putBoolean("test_road_ahead_style_shading", value).apply()
 
     internal var fitAxisMode: FitAxisMode
         get() = if (prefs.getBoolean("test_fit_axis_automatic", false)) FitAxisMode.AUTOMATIC else FitAxisMode.MANUAL
@@ -923,6 +931,7 @@ class AppPreferences(context: Context) {
         private const val KEY_BEACON_COLOR = "beacon_color"
         private const val KEY_BEACON_SIZE = "beacon_size"
         private const val KEY_BEACON_SHAPE = "beacon_shape"
+        private const val KEY_SHOW_RIDER_BEACON = "show_rider_beacon"
         private const val KEY_PAN_BUTTONS_POSITION = "pan_buttons_position"
         private const val KEY_SHOW_SURFACE_TEXTURES = "show_surface_textures"
         private const val KEY_CUSTOM_MAP_PROVIDER = "custom_map_provider_key"

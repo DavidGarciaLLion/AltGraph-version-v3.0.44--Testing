@@ -53,4 +53,18 @@ class ProfileColorSchemeTest {
         assertEquals("#FFFFFF", GradeColorScale.getTelemetryColorHex(17.01, ProfileColorScheme.ALTGRAPH))
         assertEquals("#0072CE", GradeColorScale.getTelemetryColorHex(-2.0, ProfileColorScheme.ALTGRAPH))
     }
+
+    @Test fun currentAndMaxHeadersUseTheApprovedBands() {
+        val cases = listOf(
+            -20.0 to "#004B87", -0.01 to "#004B87",
+            0.0 to "#388E3C", 2.99 to "#388E3C",
+            3.0 to "#B58900", 4.99 to "#B58900",
+            5.0 to "#E65100", 9.99 to "#E65100",
+            10.0 to "#B71C1C", 17.0 to "#B71C1C",
+            17.01 to "#FFFFFF"
+        )
+        cases.forEach { (grade, color) ->
+            assertEquals("grade $grade", color, GradeColorScale.getCurrentMaxHeaderColorHex(grade))
+        }
+    }
 }

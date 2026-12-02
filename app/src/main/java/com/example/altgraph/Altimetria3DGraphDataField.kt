@@ -298,6 +298,8 @@ class Altimetria3DGraphDataType(extension: String) : DataTypeImpl(extension, "al
                         altimetria3DView.horizonUpdateMessage = strategy.horizonUpdateMessage
                         altimetria3DView.horizonRoadMarkers = strategy.horizonRoadMarkers
                         altimetria3DView.horizonProfileRange = strategy.horizonProfileRange
+                        altimetria3DView.isHorizonProfile = strategy.isHorizon
+                        altimetria3DView.horizonGuessWindowMeters = strategy.horizonGuessWindowMeters
                         altimetria3DView.rideAscentM = snap.rideAscentM
                         altimetria3DView.rideDistanceM = snap.rideDistanceM
                         altimetria3DView.rideAverageSpeedMs = snap.rideAverageSpeed
@@ -348,6 +350,7 @@ class Altimetria3DGraphDataType(extension: String) : DataTypeImpl(extension, "al
                             beaconColor = prefs.beaconColor,
                             beaconSize = prefs.beaconSize,
                             beaconShape = prefs.beaconShape,
+                            showRiderBeacon = prefs.showRiderBeacon,
                             gridOffsetMeters = strategy.gridOffsetMeters
                         )
 

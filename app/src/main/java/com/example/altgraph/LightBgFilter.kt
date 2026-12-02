@@ -4,6 +4,7 @@ import android.graphics.Color
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.Paint
+import kotlin.math.roundToInt
 
 /**
  * Filtro del "fondo blanco" de las gráficas: invierte la luminosidad conservando el matiz
@@ -91,6 +92,20 @@ object LightBgFilter {
             x[1].toInt().coerceIn(0, 255),
             x[2].toInt().coerceIn(0, 255)
         )
+    }
+
+    fun dimTowardWhite(color: Int): Int {
+        val source = doubleArrayOf(Color.red(color).toDouble(), Color.green(color).toDouble(), Color.blue(color).toDouble())
+        val target = DoubleArray(3) { row ->
+            val screen = (m[row][0] * source[0] + m[row][1] * source[1] + m[row][2] * source[2] + t[row])
+                .coerceIn(0.0, 255.0)
+            (screen + 255.0) / 2.0 - t[row]
+        }
+        val input = IntArray(3) { row ->
+            (mInv[row][0] * target[0] + mInv[row][1] * target[1] + mInv[row][2] * target[2])
+                .roundToInt().coerceIn(0, 255)
+        }
+        return Color.argb(Color.alpha(color), input[0], input[1], input[2])
     }
 
     private fun mul(a: Array<DoubleArray>, b: Array<DoubleArray>) =

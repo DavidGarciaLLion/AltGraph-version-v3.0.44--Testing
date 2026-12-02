@@ -1,6 +1,6 @@
 # AltGraph test version: changes from v3.0.44
 
-This README describes changes from the start of our work through **3.0.44-test4.25**, plus the separate **4.26 recovery**, **4.27 roundabout** and **4.28 ring-fix** candidates described below. It compares the test build with the original AltGraph **v3.0.44**, based on [commit 17050be](https://github.com/DAVOE75/AltGraph/commit/17050be53ff6101ff0244b8b4614fe85fd209c44).
+This README describes changes from the start of our work through **3.0.44-test4.25**, plus the separate **4.26 recovery**, **4.27 roundabout**, **4.28 ring-fix**, **4.29 shading** and **4.30 header** candidates described below. It compares the test build with the original AltGraph **v3.0.44**, based on [commit 17050be](https://github.com/DAVOE75/AltGraph/commit/17050be53ff6101ff0244b8b4614fe85fd209c44).
 
 The test version is experimental. It is not an official AltGraph release.
 
@@ -14,7 +14,27 @@ The test version is experimental. It is not an official AltGraph release.
 - Separate experimental candidate: [ALTGRAPH-test4.26-recovery-candidate.apk](./ALTGRAPH-test4.26-recovery-candidate.apk), version **3.0.44-test4.26**, version code **491**. Its source was reconstructed from older source and compiled 4.25 behaviour, not recovered exactly. The 4.25 APK has been kept unchanged.
 - Separate experimental roundabout candidate: [ALTGRAPH-test4.27-roundabout-candidate.apk](./ALTGRAPH-test4.27-roundabout-candidate.apk), version **3.0.44-test4.27**, version code **492**. It is based on the reconstructed 4.26 source. The earlier APKs are preserved.
 - Separate experimental ring-fix candidate: [ALTGRAPH-test4.28-ring-fix-candidate.apk](./ALTGRAPH-test4.28-ring-fix-candidate.apk), version **3.0.44-test4.28**, version code **493**. It applies the supplied patch to 4.27.
+- Separate experimental shading candidate: `ALTGRAPH-test4.29-road-ahead-style.apk`, version **3.0.44-test4.29**, version code **494**. It builds on 4.28 and is available locally, but is not included in this repository.
+- Separate experimental header candidate: [ALTGRAPH-test4.30-headers.apk](./ALTGRAPH-test4.30-headers.apk), version **3.0.44-test4.30**, version code **495**. It builds on 4.29.
 - Install a compatible update **over the existing test app**, without uninstalling it, to keep its test settings. The package and signing certificate have been checked against the previous test build.
+
+## 4.30: header appearance
+
+- Karoo sensor-backed header values are bolder and aim to be 10% larger; the existing width and height fitting still limits their size when necessary.
+- Current Gradient and Max Gradient use the same permanent colours with either profile colour scheme and have no outline. Other gradient header fields and graph colours retain their existing schemes.
+- Their colours are dark blue below 0% (`#004B87`), dark green from 0% to below 3% (`#388E3C`), dark yellow from 3% to below 5% (`#B58900`), dark orange from 5% to below 10% (`#E65100`), dark red from 10% through 17% (`#B71C1C`) and white above 17% (`#FFFFFF`). The light-background filter adjusts the displayed appearance.
+- Dark blue and dark red may need real-world visibility checking on the Karoo, especially in sunlight.
+- Under **3D → Beacon & Gears → Rider Beacon (3D)**, **Show rider beacon** is on by default. Turn it off to replace the pin and its stem with a small white dot on the rider's position; the dot has a dark edge on a light background. This affects the main 3D graph, including Global 3D, without changing rider tracking.
+
+## 4.29: optional Road Ahead style shading
+
+Location: **Style → Profile Styles & Colours → Road Ahead style shading**. The switch is on by default and affects only Classic 3D Tactical Horizon without a loaded route, in either prediction mode. Turn it off to retain the previous drawing.
+
+- The ridden ribbon is grey, with a subdued top line; gradient labels are hidden unless they fit entirely ahead of the rider.
+- From the guess point, the known ribbon and its gradient labels are dimmed; the profile line remains bright. A short tick marks the guess and the existing fork badge remains available. The light-background theme dims towards white. The dashed unknown continuation is unchanged.
+- Junction, confirmed road-end and uncertain-end distances use a 15% smaller number centred over the badge, with a small raised unit. These marker labels also revert when the switch is off.
+- This changes drawing only, not prediction, matching, marker selection or logging. Route mode, other graph styles and the radar are unchanged.
+- This is a test build: visibility, especially the dimmed ribbon in sunlight, still needs a real Karoo ride.
 
 ## 2. 3D vertical fitting and terrain shape
 
@@ -35,7 +55,7 @@ Location: **Style → Profile Styles & Colours → Colour scheme**.
 
 - Choose **Altgraph** (default) or **WAHOO**. This selector is separate from the graph-style selector.
 - WAHOO is a **custom Wahoo-inspired hybrid**, not a claim to reproduce Wahoo's exact palette. It applies to the main 3D profile and climb viewer; the radar, map and unrelated fields keep their existing colours.
-- The selected palette also colours applicable 3D header gradient values. WAHOO gradient text has an outline for readability. Some 3D profile lines are slightly thicker with this scheme; individual visual styles may apply their own shading or effects.
+- The selected palette also colours applicable 3D header gradient values, except for Current and Max Gradient in 4.30. The remaining WAHOO gradient text has an outline for readability. Some 3D profile lines are slightly thicker with this scheme; individual visual styles may apply their own shading or effects.
 
 | Gradient | WAHOO-inspired colour |
 |---|---|

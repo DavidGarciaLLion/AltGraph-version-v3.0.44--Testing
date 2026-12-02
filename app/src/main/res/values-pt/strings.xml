@@ -498,8 +498,9 @@ Ficheiros de terreno: %3$d (%4$d MB)
     <string name="voice_finish_2km">2 quilómetros</string>
     <string name="voice_finish_1km">1 quilómetro</string>
     <string name="voice_finish_500m">500 metros</string>
-    <string name="setting_beacon_title">Baliza do ciclista (3D global)</string>
+    <string name="setting_beacon_title">Baliza do ciclista (3D)</string>
     <string name="setting_beacon_desc">Escolha o tamanho, tipo e cor da baliza do ciclista</string>
+    <string name="setting_show_rider_beacon">Mostrar baliza do ciclista (desligada: pequeno ponto branco)</string>
     <string name="beacon_label_size">Tamanho</string>
     <string name="beacon_size_small">Pequena</string>
     <string name="beacon_size_medium">Média</string>

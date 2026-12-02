@@ -3,6 +3,8 @@ package com.example.altgraph
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
 import android.graphics.DashPathEffect
 import android.graphics.LinearGradient
 import android.graphics.Paint
@@ -530,6 +532,17 @@ class Altimetria3DView @JvmOverloads constructor(
 
     private var beaconScale = 1f
     private var beaconShape = "circle"
+    private var showRiderBeacon = true
+    private val riderDotPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    private fun drawRiderDot(canvas: Canvas, x: Float, y: Float) {
+        if (lightBgActive) {
+            riderDotPaint.color = Color.WHITE
+            canvas.drawCircle(x, y, 6.5f, riderDotPaint)
+        }
+        riderDotPaint.color = if (lightBgActive) Color.BLACK else Color.WHITE
+        canvas.drawCircle(x, y, 5f, riderDotPaint)
+    }
 
     private fun applyBeaconStyle(color: Int, size: String, shape: String) {
         beaconPaint.color = color
@@ -701,6 +714,8 @@ class Altimetria3DView @JvmOverloads constructor(
     var horizonUpdateMessage: String? = null
     internal var horizonRoadMarkers: HorizonRoadMarkers? = null
     internal var horizonProfileRange: HorizonProfileRange? = null
+    internal var isHorizonProfile = false
+    internal var horizonGuessWindowMeters: Double? = null
     var rideAscentM: Double = 0.0
     var rideDistanceM: Double = 0.0
     var rideAverageSpeedMs: Double = 0.0
@@ -862,11 +877,13 @@ class Altimetria3DView @JvmOverloads constructor(
         beaconColor: Int = 0xFF38BDF8.toInt(),
         beaconSize: String = "medium",
         beaconShape: String = "circle",
+        showRiderBeacon: Boolean = true,
         gridOffsetMeters: Double = 0.0
     ) {
         this.gridOffsetMeters = gridOffsetMeters
         this.panButtonsPosition = panButtonsPosition
         applyBeaconStyle(beaconColor, beaconSize, beaconShape)
+        this.showRiderBeacon = showRiderBeacon
         if (routeTotalLength > 0.0) {
             this.routeTotalLength = routeTotalLength
         }
@@ -1136,7 +1153,7 @@ class Altimetria3DView @JvmOverloads constructor(
         val slots = slotKeys.map { key ->
             when (key) {
                 AppPreferences.HEADER_STAT_AVG -> Triple(context.getString(R.string.label_avg_gradient_tramo), "%.1f%%".format(tramoAvgGrade), lightComp(GradeColorScale.getTelemetryColor(tramoAvgGrade, profileColorScheme)))
-                AppPreferences.HEADER_STAT_MAX -> Triple(context.getString(R.string.label_max_gradient_tramo), "%.1f%%".format(tramoMaxGrade), lightComp(GradeColorScale.getTelemetryColor(tramoMaxGrade, profileColorScheme)))
+                AppPreferences.HEADER_STAT_MAX -> Triple(context.getString(R.string.label_max_gradient_tramo), "%.1f%%".format(tramoMaxGrade), lightComp(Color.parseColor(GradeColorScale.getCurrentMaxHeaderColorHex(tramoMaxGrade))))
                 AppPreferences.HEADER_STAT_ROUTE -> Triple(context.getString(R.string.label_route_total).uppercase(), if (routeTotalLength > 0.0) formatRouteKm(routeTotalLength) else "--", lightComp(Color.WHITE))
                 AppPreferences.HEADER_STAT_LEFT -> Triple(context.getString(R.string.label_route_left).uppercase(), if (routeTotalLength > 0.0) formatRouteKm(routeLeft) else "--", lightComp(Color.WHITE))
                 AppPreferences.HEADER_STAT_DIST -> Triple(context.getString(R.string.label_header_dist), if (routeTotalLength > 0.0) formatRouteKm((routeTotalLength - routeLeft).coerceAtLeast(0.0)) else "--", lightComp(Color.WHITE))
@@ -1167,7 +1184,7 @@ class Altimetria3DView @JvmOverloads constructor(
                 AppPreferences.HEADER_STAT_KAROO_DISTANCE -> Triple(context.getString(R.string.hdr_karoo_distance), headerSensors.karooDistance?.let { formatRouteKm(it) } ?: "--", lightComp(Color.WHITE))
                 AppPreferences.HEADER_STAT_POWER_TO_WEIGHT -> Triple(context.getString(R.string.hdr_karoo_power_weight_short), formatPowerToWeight(headerSensors.powerToWeight), lightComp(Color.WHITE))
                 AppPreferences.HEADER_STAT_AVERAGE_POWER -> Triple(context.getString(R.string.hdr_karoo_avg_power), formatHeaderSensor(headerSensors.averagePower, "W"), lightComp(Color.WHITE))
-                else -> Triple(context.getString(R.string.label_current_gradient), "%.1f%%".format(currentGrade), lightComp(GradeColorScale.getTelemetryColor(currentGrade, profileColorScheme)))
+                else -> Triple(context.getString(R.string.label_current_gradient), "%.1f%%".format(currentGrade), lightComp(Color.parseColor(GradeColorScale.getCurrentMaxHeaderColorHex(currentGrade))))
             }
         }
         // Las etiquetas comparten tamaño y caben cada una en su columna (cualquier fuente o escala)
@@ -1176,6 +1193,7 @@ class Altimetria3DView @JvmOverloads constructor(
         // Etiqueta y valor centrados en su columna; las columnas reparten el ancho disponible (vertical o apaisado)
         val prevLabelAlign = subTitleLabelPaint.textAlign
         val prevValueAlign = liveGradePaint.textAlign
+        val prevValueFakeBold = liveGradePaint.isFakeBoldText
         subTitleLabelPaint.textAlign = Paint.Align.CENTER
         liveGradePaint.textAlign = Paint.Align.LEFT
         val unitPaint = Paint(liveGradePaint)
@@ -1191,11 +1209,14 @@ class Altimetria3DView @JvmOverloads constructor(
             val colCx = 16f + colW * idx + colW / 2f
             canvas.drawText(s.first, colCx, h * 0.14f, subTitleLabelPaint)
             val key = slotKeys[idx]
+            val isKarooField = key in AppPreferences.SENSOR_HEADER_STAT_KEYS
+            liveGradePaint.isFakeBoldText = prevValueFakeBold || isKarooField
             val big = key == AppPreferences.HEADER_STAT_CURRENT
             val isDist = key != AppPreferences.HEADER_STAT_CURRENT && key != AppPreferences.HEADER_STAT_AVG && key != AppPreferences.HEADER_STAT_MAX
             // Route/Left algo más pequeños que la pendiente actual
             liveGradePaint.textSize = if (isDist) ((h * 0.17f) * fontScale).coerceIn(24f, fsHiSmall(46f))
                 else if (big) ((h * 0.26f) * fontScale).coerceIn(40f, fsHiSmall(70f)) else ((h * 0.21f) * fontScale).coerceIn(32f, fsHiSmall(56f))
+            if (isKarooField) liveGradePaint.textSize *= 1.1f
             liveGradePaint.color = s.third
             // La unidad (%, km) va pequeña y elevada, como un exponente, para dejar el número más grande
             val m = numRegex.find(s.second)
@@ -1214,8 +1235,7 @@ class Altimetria3DView @JvmOverloads constructor(
             val numSize = liveGradePaint.textSize
             val startXc = colCx - totalW() / 2f
             val outlinedGrade = profileColorScheme == ProfileColorScheme.WAHOO && s.second != "--" && key in listOf(
-                AppPreferences.HEADER_STAT_CURRENT, AppPreferences.HEADER_STAT_AVG, AppPreferences.HEADER_STAT_MAX,
-                AppPreferences.HEADER_STAT_NEXT_GRADE, AppPreferences.HEADER_STAT_KAROO_GRADE
+                AppPreferences.HEADER_STAT_AVG, AppPreferences.HEADER_STAT_NEXT_GRADE, AppPreferences.HEADER_STAT_KAROO_GRADE
             )
             val outlinedHeartRate = key == AppPreferences.HEADER_STAT_HEART_RATE &&
                 heartRateZoneColor(headerSensors.heartRate, headerSensors.heartRateZone) != null
@@ -1230,6 +1250,7 @@ class Altimetria3DView @JvmOverloads constructor(
             if (unit.isNotEmpty()) {
                 unitPaint.typeface = liveGradePaint.typeface
                 unitPaint.textScaleX = liveGradePaint.textScaleX
+                unitPaint.isFakeBoldText = liveGradePaint.isFakeBoldText
                 unitPaint.color = liveGradePaint.color
                 unitPaint.setShadowLayer(0f, 0f, 0f, 0)
                 unitPaint.textSize = numSize * unitRatio
@@ -1241,6 +1262,7 @@ class Altimetria3DView @JvmOverloads constructor(
         }
         subTitleLabelPaint.textAlign = prevLabelAlign
         liveGradePaint.textAlign = prevValueAlign
+        liveGradePaint.isFakeBoldText = prevValueFakeBold
         } // Fin de if (showGradeStats)
         } // Fin de if (showHeaderStats)
 
@@ -1924,8 +1946,21 @@ class Altimetria3DView @JvmOverloads constructor(
             canvas.clipRect(left - depth3dX, 0f, right, h)
         }
 
+        val roadAheadShading = isHorizonProfile && !hasLoadedRoute && !isClimbMode &&
+            altimetriaStyle == AltimetriaStyle.CLASSIC &&
+            AppPreferences.getInstance(context).roadAheadStyleShading && riderProgress in 0f..1f
+        val riderSample = if (roadAheadShading) {
+            distToSampleIdx(riderProgress * totalMetersAhead, totalMetersAhead, totalMicroSamples)
+        } else 0f
+        val guessSample = if (roadAheadShading) horizonGuessWindowMeters?.takeIf { it <= totalMetersAhead }?.let {
+            maxOf(riderSample, distToSampleIdx(it, totalMetersAhead, totalMicroSamples))
+        } else null
+
         // 2. RENDERIZADO DEL PERFIL SEGÚN EL MODELO SELECCIONADO
-        when (if (posterActive) null else altimetriaStyle) {
+        if (roadAheadShading) {
+            drawRoadAheadClassicRibbon(canvas, w, h, totalMicroSamples, displayGrades,
+                xFront, yFront, xBack, yBack, yBase, depth3dY, riderSample, guessSample)
+        } else when (if (posterActive) null else altimetriaStyle) {
             null -> {
                 drawPosterRibbon(canvas, totalMicroSamples, displayGrades, xFront, yFront, xBack, yBack, yBase)
             }
@@ -1962,7 +1997,7 @@ class Altimetria3DView @JvmOverloads constructor(
             val dIdx = dimIdxF.toInt().coerceIn(0, totalMicroSamples - 2)
             riddenIdx = dIdx
             val dRem = dimIdxF - dIdx
-            if (dIdx > 0) {
+            if (dIdx > 0 && !roadAheadShading) {
                 val dx = xFront[dIdx] + dRem * (xFront[dIdx + 1] - xFront[dIdx])
                 val dy = yFront[dIdx] + dRem * (yFront[dIdx + 1] - yFront[dIdx])
                 val dBase = yBase[dIdx] + dRem * (yBase[dIdx + 1] - yBase[dIdx])
@@ -2087,7 +2122,9 @@ class Altimetria3DView @JvmOverloads constructor(
                     val padX = (labelSize * 0.26f).coerceIn(4f, 14f)
                     val padY = (labelSize * 0.18f).coerceIn(3f, 10f)
                     labelGrade = g
-                    drawGradeLabel(canvas, pctStr, colMidX, centerY, labelSize, padX, padY, badgeBg, badgeBorder, riddenIdx >= 0 && b <= riddenIdx)
+                    drawRoadAheadGradeLabel(canvas, pctStr, colMidX, centerY, labelSize, padX, padY,
+                        badgeBg, badgeBorder, riddenIdx >= 0 && b <= riddenIdx, roadAheadShading,
+                        xFront, riderSample, guessSample)
                 }
             } else {
                 // Si la escala es muy amplia (>5km con muchas micro-columnas), dibujar porcentaje en cada bloque mayor
@@ -2134,7 +2171,9 @@ class Altimetria3DView @JvmOverloads constructor(
                     val padX = (labelSize * 0.28f).coerceIn(5f, 9f)
                     val padY = (labelSize * 0.18f).coerceIn(3f, 6f)
                     labelGrade = avgGrade
-                    drawGradeLabel(canvas, pctStr, midX, centerY, labelSize, padX, padY, badgeBg, badgeBorder, riddenIdx >= 0 && microIdx2 <= riddenIdx)
+                    drawRoadAheadGradeLabel(canvas, pctStr, midX, centerY, labelSize, padX, padY,
+                        badgeBg, badgeBorder, riddenIdx >= 0 && microIdx2 <= riddenIdx, roadAheadShading,
+                        xFront, riderSample, guessSample)
                 }
             }
         }
@@ -2217,6 +2256,24 @@ class Altimetria3DView @JvmOverloads constructor(
         }
 
         if (knownRange != null) canvas.restore()
+        if (roadAheadShading && guessSample != null && horizonGuessWindowMeters != null &&
+            horizonGuessWindowMeters!! >= riderProgress * totalMetersAhead &&
+            (knownRange == null || knownRange.contains(horizonGuessWindowMeters!!))) {
+            val i = guessSample.toInt().coerceIn(0, totalMicroSamples - 2)
+            val t = guessSample - i
+            val x = xFront[i] + t * (xFront[i + 1] - xFront[i])
+            val y = yFront[i] + t * (yFront[i + 1] - yFront[i])
+            val tick = (maxPeakHeight * 0.12f).coerceAtLeast(8f)
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = if (lightBgActive) Color.WHITE else Color.BLACK
+                strokeWidth = if (lightBgActive) 5f else 4f
+                strokeCap = Paint.Cap.ROUND
+            }
+            if (lightBgActive) canvas.drawLine(x, y - tick / 2f, x, y + tick / 2f, paint)
+            paint.color = if (lightBgActive) Color.BLACK else Color.WHITE
+            paint.strokeWidth = 2f
+            canvas.drawLine(x, y - tick / 2f, x, y + tick / 2f, paint)
+        }
         if (knownRange != null && knownRange.end > knownRange.start && knownRange.end < totalMetersAhead) {
             val f = distToSampleIdx(knownRange.end, totalMetersAhead, totalMicroSamples)
             val i = f.toInt().coerceIn(0, totalMicroSamples - 2)
@@ -2455,15 +2512,16 @@ class Altimetria3DView @JvmOverloads constructor(
             canvas.drawPath(headlightPath, headlightPaint)
         }
 
-        val pinY = ry - 26f
-        // Mástil vertical luminoso que conecta la carretera con la baliza
-        beaconPaint.strokeWidth = 2.5f
-        beaconPaint.style = Paint.Style.STROKE
-        canvas.drawLine(rx, ry, rx, pinY, beaconPaint)
-        beaconPaint.style = Paint.Style.FILL
-
-        // Halo exterior translúcido de alta visibilidad
-        drawBeaconShape(canvas, rx, pinY, 16f, 11f, 6.5f)
+        if (showRiderBeacon) {
+            val pinY = ry - 26f
+            beaconPaint.strokeWidth = 2.5f
+            beaconPaint.style = Paint.Style.STROKE
+            canvas.drawLine(rx, ry, rx, pinY, beaconPaint)
+            beaconPaint.style = Paint.Style.FILL
+            drawBeaconShape(canvas, rx, pinY, 16f, 11f, 6.5f)
+        } else {
+            drawRiderDot(canvas, rx, ry)
+        }
         }
 
         // ELITE FEATURE: Wind Vectors
@@ -2817,6 +2875,166 @@ class Altimetria3DView @JvmOverloads constructor(
     }
 
     // --- MÉTODOS DE RENDERIZADO PARA LOS 5 MODELOS DE ALTIMETRÍA REVOLUCIONARIOS ---
+
+    private fun roadAheadDimPaint(): Paint {
+        val offset = if (lightBgActive) 19.7f else 0f
+        return Paint().apply {
+            colorFilter = ColorMatrixColorFilter(ColorMatrix(floatArrayOf(
+                0.5f, 0f, 0f, 0f, offset,
+                0f, 0.5f, 0f, 0f, offset,
+                0f, 0f, 0.5f, 0f, offset,
+                0f, 0f, 0f, 1f, 0f
+            )))
+        }
+    }
+
+    private fun roadAheadPoint(values: FloatArray, sample: Float): Float {
+        val i = sample.toInt().coerceIn(0, values.size - 2)
+        return values[i] + (values[i + 1] - values[i]) * (sample - i)
+    }
+
+    private fun clipRoadAheadSide(
+        canvas: Canvas, w: Float, h: Float, xFront: FloatArray, yFront: FloatArray,
+        xBack: FloatArray, yBack: FloatArray, sample: Float, after: Boolean
+    ) {
+        val frontX = roadAheadPoint(xFront, sample)
+        val frontY = roadAheadPoint(yFront, sample)
+        val backX = roadAheadPoint(xBack, sample)
+        val backY = roadAheadPoint(yBack, sample)
+        val bound = (w + h) * 4f + 100f
+        val edge = if (after) bound else -bound
+        val path = Path().apply {
+            moveTo(edge, -bound)
+            lineTo(backX, -bound)
+            lineTo(backX, backY)
+            lineTo(frontX, frontY)
+            lineTo(frontX, bound)
+            lineTo(edge, bound)
+            close()
+        }
+        canvas.clipPath(path)
+    }
+
+    private fun drawRoadAheadClassicRibbon(
+        canvas: Canvas, w: Float, h: Float, count: Int, grades: FloatArray,
+        xFront: FloatArray, yFront: FloatArray, xBack: FloatArray, yBack: FloatArray,
+        yBase: FloatArray, depthY: Float, rider: Float, guess: Float?
+    ) {
+        fun drawExisting() {
+            if (posterActive) drawPosterRibbon(canvas, count, grades, xFront, yFront, xBack, yBack, yBase)
+            else drawClassicRibbon(canvas, count, grades, xFront, yFront, xBack, yBack, yBase, depthY)
+        }
+        canvas.save()
+        if (rider > 0f) clipRoadAheadSide(canvas, w, h, xFront, yFront, xBack, yBack, rider, true)
+        if (guess != null) clipRoadAheadSide(canvas, w, h, xFront, yFront, xBack, yBack, guess, false)
+        drawExisting()
+        canvas.restore()
+
+        if (guess != null) {
+            canvas.save()
+            clipRoadAheadSide(canvas, w, h, xFront, yFront, xBack, yBack, guess, true)
+            if (posterActive) {
+                drawPosterRibbon(canvas, count, grades, xFront, yFront, xBack, yBack, yBase, dimmed = true)
+            } else {
+                canvas.saveLayer(0f, 0f, w, h, roadAheadDimPaint())
+                drawExisting()
+                canvas.restore()
+            }
+            val ridge = if (posterActive) Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = lightComp(Color.parseColor("#B8893C"))
+                strokeWidth = 2.2f
+                style = Paint.Style.STROKE
+                strokeCap = Paint.Cap.ROUND
+            } else ribbonFrontLinePaint
+            val originalWidth = ridge.strokeWidth
+            if (!posterActive) ridge.strokeWidth = if (profileColorScheme == ProfileColorScheme.WAHOO) 3f else originalWidth * 0.5f
+            val start = guess.toInt().coerceIn(0, count - 2)
+            canvas.drawLine(roadAheadPoint(xFront, guess), roadAheadPoint(yFront, guess),
+                xFront[start + 1], yFront[start + 1], ridge)
+            for (i in start + 1 until count - 1) {
+                canvas.drawLine(xFront[i], yFront[i], xFront[i + 1], yFront[i + 1], ridge)
+            }
+            ridge.strokeWidth = originalWidth
+            canvas.restore()
+        }
+
+        if (rider > 0f) {
+            val last = rider.toInt().coerceIn(0, count - 2)
+            val fx = roadAheadPoint(xFront, rider)
+            val fy = roadAheadPoint(yFront, rider)
+            val bx = roadAheadPoint(xBack, rider)
+            val by = roadAheadPoint(yBack, rider)
+            val base = roadAheadPoint(yBase, rider)
+            val face = Path().apply {
+                moveTo(xFront[0], yFront[0])
+                for (i in 1..last) lineTo(xFront[i], yFront[i])
+                lineTo(fx, fy)
+                lineTo(fx, base)
+                for (i in last downTo 0) lineTo(xFront[i], yBase[i])
+                close()
+            }
+            val top = Path().apply {
+                moveTo(xFront[0], yFront[0])
+                for (i in 1..last) lineTo(xFront[i], yFront[i])
+                lineTo(fx, fy)
+                lineTo(bx, by)
+                for (i in last downTo 0) lineTo(xBack[i], yBack[i])
+                close()
+            }
+            val side = Path().apply {
+                moveTo(xBack[0], yBack[0])
+                lineTo(xFront[0], yFront[0])
+                lineTo(xFront[0], yBase[0])
+                lineTo(xBack[0], yBase[0] - depthY)
+                close()
+            }
+            val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+            fill.color = Color.parseColor(if (lightBgActive) "#4A4A4A" else "#262B30")
+            canvas.drawPath(face, fill)
+            fill.color = Color.parseColor(if (lightBgActive) "#555555" else "#1C2024")
+            canvas.drawPath(side, fill)
+            fill.color = Color.parseColor(if (lightBgActive) "#3F3F3F" else "#353C42")
+            canvas.drawPath(top, fill)
+            val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.parseColor(if (lightBgActive) "#777777" else "#9AA5A0")
+                strokeWidth = 2f
+                style = Paint.Style.STROKE
+            }
+            for (i in 0 until last) canvas.drawLine(xFront[i], yFront[i], xFront[i + 1], yFront[i + 1], edge)
+            canvas.drawLine(xFront[last], yFront[last], fx, fy, edge)
+        }
+    }
+
+    private fun drawRoadAheadGradeLabel(
+        canvas: Canvas, text: String, x: Float, y: Float, size: Float, padX: Float, padY: Float,
+        background: Paint, border: Paint, ridden: Boolean, enabled: Boolean, xFront: FloatArray,
+        rider: Float, guess: Float?
+    ) {
+        if (!enabled) {
+            drawGradeLabel(canvas, text, x, y, size, padX, padY, background, border, ridden)
+            return
+        }
+        percentTextPaint.textSize = size
+        val halfWidth = percentTextPaint.measureText(text) / 2f + padX + size * 0.3f
+        if (x - halfWidth < roadAheadPoint(xFront, rider)) return
+        val guessX = guess?.let { roadAheadPoint(xFront, it) }
+        if (guessX == null || x + halfWidth <= guessX) {
+            drawGradeLabel(canvas, text, x, y, size, padX, padY, background, border)
+            return
+        }
+        if (x - halfWidth < guessX) {
+            canvas.save()
+            canvas.clipRect(-100000f, -100000f, guessX, 100000f)
+            drawGradeLabel(canvas, text, x, y, size, padX, padY, background, border)
+            canvas.restore()
+        }
+        canvas.save()
+        canvas.clipRect(guessX, -100000f, 100000f, 100000f)
+        canvas.saveLayer(null, roadAheadDimPaint())
+        drawGradeLabel(canvas, text, x, y, size, padX, padY, background, border)
+        canvas.restore()
+        canvas.restore()
+    }
 
     private fun drawClassicRibbon(
         canvas: Canvas,
@@ -3337,11 +3555,13 @@ class Altimetria3DView @JvmOverloads constructor(
         yFront: FloatArray,
         xBack: FloatArray,
         yBack: FloatArray,
-        yBase: FloatArray
+        yBase: FloatArray,
+        dimmed: Boolean = false
     ) {
-        val gold = lightComp(Color.parseColor("#B8893C"))
+        fun shade(color: Int) = if (dimmed) LightBgFilter.dimTowardWhite(color) else color
+        val gold = shade(lightComp(Color.parseColor("#B8893C")))
         val goldSoft = Color.argb(150, Color.red(gold), Color.green(gold), Color.blue(gold))
-        val bodyInk = Color.WHITE
+        val bodyInk = shade(Color.WHITE)
 
         wallPaint.shader = null
         wallPaint.color = bodyInk
@@ -3366,7 +3586,7 @@ class Altimetria3DView @JvmOverloads constructor(
 
         val topPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
         val hatchPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE
+            color = shade(Color.WHITE)
             strokeWidth = 1.2f
             style = Paint.Style.STROKE
         }
@@ -3378,7 +3598,7 @@ class Altimetria3DView @JvmOverloads constructor(
             ribbonQuadPath.lineTo(xBack[i + 1], yBack[i + 1])
             ribbonQuadPath.lineTo(xFront[i + 1], yFront[i + 1])
             ribbonQuadPath.close()
-            topPaint.color = if (grade > 20.0f && profileColorScheme == ProfileColorScheme.ALTGRAPH) Color.WHITE else Color.parseColor(getGradeColor(grade.toDouble()))
+            topPaint.color = shade(if (grade > 20.0f && profileColorScheme == ProfileColorScheme.ALTGRAPH) Color.WHITE else Color.parseColor(getGradeColor(grade.toDouble())))
             canvas.drawPath(ribbonQuadPath, topPaint)
             if (i % 2 == 0) canvas.drawLine(xFront[i], yFront[i], xBack[i], yBack[i], hatchPaint)
         }
@@ -3436,10 +3656,11 @@ class Altimetria3DView @JvmOverloads constructor(
     private fun drawHorizonMarker(canvas: Canvas, x: Float, y: Float, w: Float, h: Float, end: Boolean, distance: Double?, uncertain: Boolean = false) {
         if (x !in 0f..w || y !in 0f..h || w < 40f || h < 40f) return
         val radius = (h * 0.06f).coerceIn(11f, 18f).coerceAtMost(minOf(w, h) / 4f)
-        val cx = x.coerceIn(radius + 2f, w - radius - 2f)
+        val compactLabel = isHorizonProfile && !hasLoadedRoute && !isClimbMode &&
+            altimetriaStyle == AltimetriaStyle.CLASSIC && AppPreferences.getInstance(context).roadAheadStyleShading
         val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = if (lightBgActive) Color.BLACK else Color.WHITE
-            textSize = (h * 0.08f * fontScale).coerceIn(18f, fsHi(28f))
+            textSize = (h * 0.08f * fontScale).coerceIn(18f, fsHi(28f)) * if (compactLabel) 0.85f else 1f
             typeface = Typeface.DEFAULT_BOLD
         }
         val distanceText = distance?.let {
@@ -3447,9 +3668,23 @@ class Altimetria3DView @JvmOverloads constructor(
             else if (it >= 1000.0) String.format(java.util.Locale.getDefault(), "%.1f km", it / 1000.0)
             else "${it.toInt()} m"
         }
-        val labelWidth = distanceText?.let { text.measureText(it) + 10f } ?: 0f
+        val unit = distanceText?.let {
+            when {
+                it.endsWith("ft") -> "ft"
+                it.endsWith("mi") -> "mi"
+                it.endsWith("km") -> "km"
+                else -> "m"
+            }
+        }
+        val number = if (distanceText != null && unit != null) distanceText.removeSuffix(unit).trim() else null
+        val unitPaint = Paint(text).apply { textSize = text.textSize * 0.55f }
+        val labelWidth = if (compactLabel && number != null && unit != null) {
+            2f * (text.measureText(number) / 2f + 2f + unitPaint.measureText(unit) + 5f)
+        } else distanceText?.let { text.measureText(it) + 10f } ?: 0f
         val labelHeight = text.descent() - text.ascent() + 6f
         val canShowLabel = distanceText != null && labelWidth <= w - 4f && radius * 2f + labelHeight + 8f <= h
+        val horizontalMargin = if (compactLabel && canShowLabel) maxOf(radius, labelWidth / 2f) + 2f else radius + 2f
+        val cx = x.coerceIn(horizontalMargin, w - horizontalMargin)
         val aboveCy = y - radius - 6f
         val belowCy = y + radius + 6f
         val minLabelCy = radius + labelHeight + 6f
@@ -3516,7 +3751,13 @@ class Altimetria3DView @JvmOverloads constructor(
             val top = bottom - labelHeight
             val panel = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = background; alpha = 230 }
             canvas.drawRoundRect(left, top, left + labelWidth, bottom, 4f, 4f, panel)
-            canvas.drawText(distanceText, left + 5f, top + 3f - text.ascent(), text)
+            if (compactLabel && number != null && unit != null) {
+                val numberWidth = text.measureText(number)
+                canvas.drawText(number, cx - numberWidth / 2f, top + 3f - text.ascent(), text)
+                canvas.drawText(unit, cx + numberWidth / 2f + 2f, top + 3f - unitPaint.ascent(), unitPaint)
+            } else {
+                canvas.drawText(distanceText, left + 5f, top + 3f - text.ascent(), text)
+            }
         }
     }
 
@@ -3863,8 +4104,8 @@ class Altimetria3DView @JvmOverloads constructor(
 
         // Baliza del ciclista avanzando por la ruta global (oculta si -1f, fuera de tramo)
         if (riderIdxGlobal >= 0) {
-            val pinY = beaconY - 10f
-            drawBeaconShape(canvas, beaconX, pinY, 9f, 7f, 4f)
+            if (showRiderBeacon) drawBeaconShape(canvas, beaconX, beaconY - 10f, 9f, 7f, 4f)
+            else drawRiderDot(canvas, beaconX, beaconY)
         }
         
         // Draw Legend at bottom right

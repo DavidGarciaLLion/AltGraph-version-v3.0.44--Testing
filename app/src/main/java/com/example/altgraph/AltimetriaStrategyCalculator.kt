@@ -133,6 +133,7 @@ data class StrategyData(
     val isHorizon: Boolean = false,
     internal val horizonRoadMarkers: HorizonRoadMarkers? = null,
     val horizonProfileRange: HorizonProfileRange? = null,
+    val horizonGuessWindowMeters: Double? = null,
     val visibleAvgGrade: Double = 0.0,
     val visibleMaxGrade: Double = 0.0,
     val routeName: String? = null,
@@ -2409,6 +2410,7 @@ class AltimetriaStrategyCalculator {
             var busS = 0.0
             var horizonUpdateMessage: String? = null
             var roadMarkers: HorizonRoadMarkers? = null
+            var shadingGuess: Double? = null
             var profileRange: HorizonProfileRange? = null
             if (horizonEnabled && currentLatitude != 0.0 && currentLongitude != 0.0 && effectiveCtx != null) {
                 val pagedBeacon = prefs?.beaconMode3d == AppPreferences.BEACON_MODE_PAGED
@@ -2641,6 +2643,7 @@ class AltimetriaStrategyCalculator {
                         roadMarkers = horizonRoadMarkers(prefs?.horizonRoadMarkers == true, if (cur.guessIsDeadReckoning) -1.0 else cur.guessFromMeters,
                             markerEnd, 0.0, s * stepM, padded.totalDistanceMeters, distanceReliable, uncertainEnd)
                         if (isFor3D) {
+                            shadingGuess = cur.guessFromMeters.takeIf { positionReliable && it >= 0.0 }
                             profileRange = if (positionReliable) horizonProfileRange(0.0, (size - 1) * stepM, 0.0, padded.totalDistanceMeters)
                                 else HorizonProfileRange(0.0, 0.0)
                             if (!positionReliable) roadMarkers = null
@@ -2694,6 +2697,7 @@ class AltimetriaStrategyCalculator {
                         roadMarkers = horizonRoadMarkers(prefs?.horizonRoadMarkers == true, if (cur.guessIsDeadReckoning) -1.0 else cur.guessFromMeters,
                             markerEnd, startF * stepM, s * stepM, (count - 1) * stepM, distanceReliable, uncertainEnd)
                         if (isFor3D) {
+                            shadingGuess = cur.guessFromMeters.takeIf { positionReliable && it >= 0.0 }?.minus(startF * stepM)
                             profileRange = if (positionReliable) horizonProfileRange(0.0, (size - 1) * stepM, startF * stepM, (count - 1) * stepM)
                                 else HorizonProfileRange(0.0, 0.0)
                             if (!positionReliable) roadMarkers = null
@@ -2760,6 +2764,7 @@ class AltimetriaStrategyCalculator {
                     isHorizon = true,
                     horizonRoadMarkers = roadMarkers,
                     horizonProfileRange = profileRange,
+                    horizonGuessWindowMeters = shadingGuess,
                     horizonUpdateMessage = horizonUpdateMessage,
                     routeName = horizonResult.roadName ?: "Horizonte Libre",
                     routeTotalLength = 0.0, // sin ruta: la vista no debe dibujar bandera de meta ni totales de ruta

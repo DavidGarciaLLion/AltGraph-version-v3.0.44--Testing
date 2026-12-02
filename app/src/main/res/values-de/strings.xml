@@ -498,8 +498,9 @@ Gel?ndedateien: %3$d (%4$d MB)
     <string name="voice_finish_2km">2 Kilometer</string>
     <string name="voice_finish_1km">1 Kilometer</string>
     <string name="voice_finish_500m">500 Meter</string>
-    <string name="setting_beacon_title">Fahrer-Marker (Global 3D)</string>
+    <string name="setting_beacon_title">Fahrer-Marker (3D)</string>
     <string name="setting_beacon_desc">Größe, Form und Farbe des Fahrer-Markers wählen</string>
+    <string name="setting_show_rider_beacon">Fahrer-Marker anzeigen (aus: kleiner weißer Punkt)</string>
     <string name="beacon_label_size">Größe</string>
     <string name="beacon_size_small">Klein</string>
     <string name="beacon_size_medium">Mittel</string>

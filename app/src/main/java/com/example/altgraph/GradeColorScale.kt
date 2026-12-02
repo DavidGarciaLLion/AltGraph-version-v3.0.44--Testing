@@ -92,6 +92,15 @@ object GradeColorScale {
         if (scheme == ProfileColorScheme.ALTGRAPH && grade > 17.0) "#FFFFFF"
         else getColorHex(grade, scheme)
 
+    internal fun getCurrentMaxHeaderColorHex(grade: Double): String = when {
+        grade < 0.0 -> "#004B87"
+        grade < 3.0 -> "#388E3C"
+        grade < 5.0 -> "#B58900"
+        grade < 10.0 -> "#E65100"
+        grade <= 17.0 -> "#B71C1C"
+        else -> "#FFFFFF"
+    }
+
     fun getTelemetryColor(grade: Double, scheme: ProfileColorScheme = ProfileColorScheme.ALTGRAPH): Int =
         Color.parseColor(getTelemetryColorHex(grade, scheme))
 }

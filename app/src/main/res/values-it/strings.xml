@@ -498,8 +498,9 @@ File del terreno: %3$d (%4$d MB)
     <string name="voice_finish_2km">2 chilometri</string>
     <string name="voice_finish_1km">1 chilometro</string>
     <string name="voice_finish_500m">500 metri</string>
-    <string name="setting_beacon_title">Segnalino del ciclista (3D globale)</string>
+    <string name="setting_beacon_title">Segnalino del ciclista (3D)</string>
     <string name="setting_beacon_desc">Scegli dimensione, tipo e colore del segnalino del ciclista</string>
+    <string name="setting_show_rider_beacon">Mostra segnalino del ciclista (disattivato: piccolo punto bianco)</string>
     <string name="beacon_label_size">Dimensione</string>
     <string name="beacon_size_small">Piccolo</string>
     <string name="beacon_size_medium">Medio</string>
